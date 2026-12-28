@@ -241,10 +241,6 @@ class ApkUpdaterModule(private val reactContext: ReactApplicationContext) :
     }
   }
 
-  companion object {
-    private val EXPECTED_SHA256 = Regex("^[a-f0-9]{64}$")
-  }
-
   private fun sha256(file: File): String {
     val digest = MessageDigest.getInstance("SHA-256")
     file.inputStream().use { input ->
@@ -275,6 +271,7 @@ class ApkUpdaterModule(private val reactContext: ReactApplicationContext) :
 
   companion object {
     const val NAME = "ApkUpdater"
+    private val EXPECTED_SHA256 = Regex("^[a-f0-9]{64}$")
   }
 
   private fun openInstaller(file: File) {
