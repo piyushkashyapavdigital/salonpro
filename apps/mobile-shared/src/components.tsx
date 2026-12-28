@@ -1,24 +1,21 @@
 /**
- * The SalonPro UI kit — plain React Native, styled from `theme.ts`.
+ * SalonPro UI kit — plain React Native, styled from `theme.ts`.
  *
- * The rules: paper surfaces, 1px lines, no decorative gradients, a serif for
- * display type and small wide capitals for labels. Motion is native-driver
- * only, so a mid-range Android phone on the shop floor stays smooth.
+ * shadcn-style primitives for mobile: flat bordered surfaces, a near-black
+ * primary, restrained radii, clear focus states and generous hit targets. The
+ * look is quiet on purpose; features live in the screens, not in decoration.
  */
 import React, { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Animated,
-  Easing,
   Modal,
   Pressable,
-  RefreshControl,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
-  type LayoutChangeEvent,
   type RefreshControlProps,
   type StyleProp,
   type TextInputProps,
@@ -28,21 +25,6 @@ import {
 import LinearGradient from 'react-native-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, font, gradients, label as labelStyle, motion, radius, shadow, space } from './theme';
-
-/* ------------------------------------------------------------------ */
-/* Motion helpers                                                      */
-/* ------------------------------------------------------------------ */
-
-function useScalePress(to = 0.97) {
-  const scale = useRef(new Animated.Value(1)).current;
-  const pressIn = () => {
-    Animated.spring(scale, { toValue: to, useNativeDriver: true, ...motion.spring }).start();
-  };
-  const pressOut = () => {
-    Animated.spring(scale, { toValue: 1, useNativeDriver: true, ...motion.spring }).start();
-  };
-  return { scale, pressIn, pressOut };
-}
 
 /* ------------------------------------------------------------------ */
 /* Screen scaffolding                                                  */
@@ -65,20 +47,9 @@ export function Screen({
   header?: React.ReactNode;
   footer?: React.ReactNode;
 }) {
-  const entrance = useRef(new Animated.Value(0)).current;
-
-  useEffect(() => {
-    Animated.timing(entrance, {
-      toValue: 1,
-      duration: motion.slow,
-      easing: Easing.out(Easing.cubic),
-      useNativeDriver: true,
-    }).start();
-  }, [entrance]);
-
   const body = scroll ? (
     <ScrollView
-      contentContainerStyle={[padded && styles.scrollPad, { paddingBottom: space(14) }]}
+      contentContainerStyle={[padded && styles.scrollPad, { paddingBottom: space(16) }]}
       showsVerticalScrollIndicator={false}
       keyboardShouldPersistTaps="handled"
       refreshControl={refresh}
@@ -92,32 +63,20 @@ export function Screen({
   return (
     <SafeAreaView style={[styles.flex, { backgroundColor: background }]} edges={['top']}>
       {header}
-      <Animated.View
-        style={[
-          styles.flex,
-          {
-            opacity: entrance,
-            transform: [{ translateY: entrance.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }],
-          },
-        ]}
-      >
-        {body}
-      </Animated.View>
+      {body}
       {footer}
     </SafeAreaView>
   );
 }
 
 /**
- * The ink poster at the top of a workspace screen: a wide serif title, a
- * letter-spaced caption, a hairline clay rule and a single oversized asterisk.
- * The old version used coloured orbs; this one is built from type and rules.
+ * Page header. A flat dark title block: brand mark, title, optional subtitle
+ * and an action slot. No ornaments.
  */
 export function GradientHeader({
   title,
   subtitle,
   right,
-  colors: gradient = gradients.header,
   children,
 }: {
   title: string;
@@ -127,74 +86,43 @@ export function GradientHeader({
   children?: React.ReactNode;
 }) {
   return (
-    <LinearGradient
-      colors={gradient as unknown as string[]}
-      start={{ x: 0, y: 0 }}
-      end={{ x: 1, y: 1 }}
-      style={styles.header}
-    >
-      <View style={styles.headerRing} />
-      <View style={styles.headerDot} />
-      <Text style={styles.headerAsterisk} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-        ✳
-      </Text>
+    <View style={styles.header}>
       <View style={styles.headerTop}>
         <View style={styles.flex}>
-          <View style={styles.headerKickerRow}>
-            <View style={styles.headerRule} />
-            <Text style={styles.headerKicker}>SalonPro</Text>
-          </View>
           <Text style={styles.headerTitle}>{title}</Text>
           {subtitle ? <Text style={styles.headerSubtitle}>{subtitle}</Text> : null}
         </View>
         {right}
       </View>
       {children}
-    </LinearGradient>
+    </View>
   );
 }
 
-/**
- * The SalonPro monogram. Drawn from Views, crisp at any size: an ink tile, a
- * serif S and one vermilion dot — the whole identity in three shapes.
- */
+/** The SalonPro monogram: a rounded ink tile with a white S. */
 export function BrandMark({ size = 52 }: { size?: number }) {
-  const dot = Math.max(4, Math.round(size * 0.1));
   return (
     <View
       style={{
         width: size,
         height: size,
-        borderRadius: size * 0.26,
+        borderRadius: size * 0.24,
         backgroundColor: colors.ink900,
         alignItems: 'center',
         justifyContent: 'center',
-        overflow: 'hidden',
       }}
     >
       <Text
         style={{
           fontFamily: font.family.display,
-          fontSize: size * 0.64,
-          lineHeight: size * 0.72,
-          fontWeight: font.weight.regular,
-          color: colors.paper,
-          marginTop: -size * 0.02,
+          fontSize: size * 0.52,
+          lineHeight: size * 0.62,
+          fontWeight: font.weight.bold,
+          color: colors.white,
         }}
       >
         S
       </Text>
-      <View
-        style={{
-          position: 'absolute',
-          top: size * 0.17,
-          right: size * 0.17,
-          width: dot,
-          height: dot,
-          borderRadius: dot / 2,
-          backgroundColor: colors.clay,
-        }}
-      />
     </View>
   );
 }
@@ -214,15 +142,10 @@ export function Card({
   onPress?: () => void;
   padded?: boolean;
 }) {
-  const { scale, pressIn, pressOut } = useScalePress(0.985);
-  const content = (
-    <Animated.View style={[styles.card, padded && styles.cardPad, style, { transform: [{ scale }] }]}>
-      {children}
-    </Animated.View>
-  );
+  const content = <View style={[styles.card, padded && styles.cardPad, style]}>{children}</View>;
   if (!onPress) return content;
   return (
-    <Pressable onPress={onPress} onPressIn={pressIn} onPressOut={pressOut} android_ripple={{ color: colors.brand50 }}>
+    <Pressable onPress={onPress} android_ripple={{ color: colors.ink100 }}>
       {content}
     </Pressable>
   );
@@ -256,10 +179,7 @@ export function Divider({ spaced = true }: { spaced?: boolean }) {
 export function SectionTitle({ title, action, onAction }: { title: string; action?: string; onAction?: () => void }) {
   return (
     <View style={styles.sectionTitle}>
-      <View style={styles.sectionTitleLeft}>
-        <View style={styles.sectionDiamond} />
-        <Text style={styles.sectionTitleText}>{title}</Text>
-      </View>
+      <Text style={styles.sectionTitleText}>{title}</Text>
       {action ? (
         <Pressable onPress={onAction} hitSlop={10}>
           <Text style={styles.sectionAction}>{action}</Text>
@@ -269,48 +189,26 @@ export function SectionTitle({ title, action, onAction }: { title: string; actio
   );
 }
 
-/** A quiet horizontal ticker of words, used on the sign-in poster. */
+/**
+ * Kept for the sign-in screen. The old animated ticker read as decoration, so
+ * this is now a quiet static row of facts.
+ */
 export function Marquee({
   items,
-  speed = 26000,
   tone = colors.ink500,
 }: {
   items: string[];
   speed?: number;
   tone?: string;
 }) {
-  const x = useRef(new Animated.Value(0)).current;
-  const [width, setWidth] = useState(0);
-
-  useEffect(() => {
-    if (!width) return;
-    x.setValue(0);
-    const loop = Animated.loop(
-      Animated.timing(x, { toValue: -width, duration: speed, easing: Easing.linear, useNativeDriver: true }),
-    );
-    loop.start();
-    return () => loop.stop();
-  }, [speed, width, x]);
-
-  const onLayout = (event: LayoutChangeEvent) => {
-    const next = event.nativeEvent.layout.width / 2;
-    if (next > 0 && Math.abs(next - width) > 1) setWidth(next);
-  };
-
   return (
     <View style={styles.marquee}>
-      <Animated.View style={[styles.marqueeTrack, { transform: [{ translateX: x }] }]} onLayout={onLayout}>
-        {[0, 1].map((copy) => (
-          <View key={copy} style={styles.marqueeGroup} accessibilityElementsHidden={copy === 1}>
-            {items.map((item, index) => (
-              <View key={`${copy}-${item}-${index}`} style={styles.marqueeItem}>
-                <Text style={[styles.marqueeText, { color: tone }]}>{item}</Text>
-                <Text style={styles.marqueeStar}>✳</Text>
-              </View>
-            ))}
-          </View>
-        ))}
-      </Animated.View>
+      {items.map((item, index) => (
+        <Text key={`${item}-${index}`} style={[styles.marqueeText, { color: tone }]}>
+          {item}
+          {index < items.length - 1 ? '  ·  ' : ''}
+        </Text>
+      ))}
     </View>
   );
 }
@@ -339,33 +237,31 @@ export function Button({
   size?: 'sm' | 'md' | 'lg';
 }) {
   const inactive = disabled || loading;
-  const height = size === 'sm' ? 38 : size === 'lg' ? 54 : 48;
-  const textColor = variant === 'primary' || variant === 'danger' || variant === 'success' ? colors.paper : colors.ink900;
-  const { scale, pressIn, pressOut } = useScalePress(0.975);
+  const height = size === 'sm' ? 36 : size === 'lg' ? 50 : 44;
+  const lightText = variant === 'primary' || variant === 'danger' || variant === 'success';
+  const textColor = lightText ? colors.white : colors.ink900;
 
   const tone: Record<ButtonVariant, ViewStyle> = {
     primary: { backgroundColor: colors.ink900, borderColor: colors.ink900 },
-    secondary: { backgroundColor: 'transparent', borderColor: colors.ink900, borderWidth: 1 },
+    secondary: { backgroundColor: colors.white, borderColor: colors.line },
     ghost: { backgroundColor: 'transparent', borderColor: 'transparent' },
-    danger: { backgroundColor: colors.clay, borderColor: colors.clay },
+    danger: { backgroundColor: colors.rose, borderColor: colors.rose },
     success: { backgroundColor: colors.mint, borderColor: colors.mint },
   };
 
   return (
     <Pressable
       onPress={onPress}
-      onPressIn={pressIn}
-      onPressOut={pressOut}
       disabled={inactive}
-      android_ripple={{ color: 'rgba(255,255,255,0.18)' }}
+      android_ripple={{ color: lightText ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.06)' }}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: inactive }}
       style={[style, inactive && styles.disabled]}
     >
-      <Animated.View style={[styles.button, { height }, tone[variant], { transform: [{ scale }] }]}>
-        <View style={styles.buttonInner}>
-          {loading ? <ActivityIndicator size="small" color={textColor} /> : null}
-          <Text style={[styles.buttonLabel, { color: textColor, fontSize: size === 'sm' ? 10 : 11 }]}>{label}</Text>
-        </View>
-      </Animated.View>
+      <View style={[styles.button, { height }, tone[variant]]}>
+        {loading ? <ActivityIndicator size="small" color={textColor} /> : null}
+        <Text style={[styles.buttonLabel, { color: textColor, fontSize: size === 'sm' ? 13 : 14 }]}>{label}</Text>
+      </View>
     </Pressable>
   );
 }
@@ -388,7 +284,7 @@ export function Field({
     <View style={styles.field}>
       {label ? <Text style={styles.fieldLabel}>{label}</Text> : null}
       <TextInput
-        placeholderTextColor={colors.ink300}
+        placeholderTextColor={colors.ink400}
         {...inputProps}
         onFocus={(event) => {
           setFocused(true);
@@ -418,12 +314,11 @@ export function Chip({
   active?: boolean;
   onPress?: () => void;
 }) {
-  const { scale, pressIn, pressOut } = useScalePress(0.96);
   return (
-    <Pressable onPress={onPress} onPressIn={pressIn} onPressOut={pressOut}>
-      <Animated.View style={[styles.chip, active && styles.chipActive, { transform: [{ scale }] }]}>
+    <Pressable onPress={onPress} accessibilityRole="button" accessibilityState={{ selected: Boolean(active) }}>
+      <View style={[styles.chip, active && styles.chipActive]}>
         <Text style={[styles.chipText, active && styles.chipTextActive]}>{label}</Text>
-      </Animated.View>
+      </View>
     </Pressable>
   );
 }
@@ -449,7 +344,7 @@ export function Banner({
 }) {
   const tones: Record<BannerTone, { bg: string; fg: string; rule: string }> = {
     info: { bg: colors.skySoft, fg: colors.sky, rule: colors.sky },
-    success: { bg: colors.oliveSoft, fg: colors.mint, rule: colors.mint },
+    success: { bg: colors.mintSoft, fg: colors.mint, rule: colors.mint },
     warning: { bg: colors.amberSoft, fg: colors.amber, rule: colors.amber },
     error: { bg: colors.roseSoft, fg: colors.rose, rule: colors.rose },
   };
@@ -476,7 +371,7 @@ export function Badge({ label, bg, fg }: { label: string; bg: string; fg: string
 }
 
 export function Empty({
-  icon = '✳',
+  icon,
   title,
   message,
   action,
@@ -490,10 +385,10 @@ export function Empty({
 }) {
   return (
     <View style={styles.empty}>
-      <Text style={styles.emptyIcon}>{icon}</Text>
+      {icon ? <Text style={styles.emptyIcon}>{icon}</Text> : null}
       <Text style={styles.emptyTitle}>{title}</Text>
       {message ? <Text style={styles.emptyMessage}>{message}</Text> : null}
-      {action ? <Button label={action} onPress={onAction} size="sm" style={{ marginTop: space(3) }} /> : null}
+      {action ? <Button label={action} onPress={onAction} size="sm" style={{ marginTop: space(2) }} /> : null}
     </View>
   );
 }
@@ -519,7 +414,7 @@ export function AppSheet({ request, onClose }: { request: SheetRequest | null; o
   useEffect(() => {
     if (!request) return;
     enter.setValue(0);
-    Animated.spring(enter, { toValue: 1, useNativeDriver: true, ...motion.spring }).start();
+    Animated.timing(enter, { toValue: 1, duration: motion.base, useNativeDriver: true }).start();
   }, [enter, request]);
 
   if (!request) return null;
@@ -533,15 +428,10 @@ export function AppSheet({ request, onClose }: { request: SheetRequest | null; o
           style={[
             styles.sheetCard,
             {
-              transform: [
-                { translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [30, 0] }) },
-                { scale: enter.interpolate({ inputRange: [0, 1], outputRange: [0.97, 1] }) },
-              ],
+              transform: [{ translateY: enter.interpolate({ inputRange: [0, 1], outputRange: [16, 0] }) }],
             },
           ]}
         >
-          <View style={styles.sheetRule} />
-          <Text style={styles.sheetKicker}>SALONPRO</Text>
           <Text style={styles.sheetTitle}>{request.title}</Text>
           {request.message ? (
             <Text style={[styles.sheetMessage, request.tone === 'error' && styles.sheetMessageError]}>
@@ -576,7 +466,7 @@ export function AppSheet({ request, onClose }: { request: SheetRequest | null; o
 export function Loading({ label }: { label?: string }) {
   return (
     <View style={styles.loading}>
-      <ActivityIndicator color={colors.clay} size="small" />
+      <ActivityIndicator color={colors.ink500} size="small" />
       {label ? <Text style={styles.loadingLabel}>{label}</Text> : null}
     </View>
   );
@@ -622,7 +512,7 @@ export function Avatar({ name, size = 44, tone = colors.ink900 }: { name: string
         justifyContent: 'center',
       }}
     >
-      <Text style={{ color: colors.paper, fontFamily: font.family.display, fontSize: size * 0.42 }}>
+      <Text style={{ color: colors.white, fontFamily: font.family.display, fontWeight: '600', fontSize: size * 0.38 }}>
         {initials || '•'}
       </Text>
     </View>
@@ -652,7 +542,7 @@ export function BarChart({
               style={{
                 width: '100%',
                 height: Math.max(3, (point.value / max) * (height - 30)),
-                borderRadius: 2,
+                borderRadius: 4,
                 backgroundColor: point.value > 0 ? colors.ink800 : colors.ink100,
               }}
             />
@@ -670,7 +560,7 @@ export function BarChart({
   );
 }
 
-export function ProgressBar({ ratio, tone = colors.clay }: { ratio: number; tone?: string }) {
+export function ProgressBar({ ratio, tone = colors.ink900 }: { ratio: number; tone?: string }) {
   const clamped = Math.max(0, Math.min(1, Number.isFinite(ratio) ? ratio : 0));
   return (
     <View style={styles.progressTrack}>
@@ -679,7 +569,7 @@ export function ProgressBar({ ratio, tone = colors.clay }: { ratio: number; tone
   );
 }
 
-export { LinearGradient };
+export { LinearGradient, gradients };
 
 const styles = StyleSheet.create({
   flex: { flex: 1 },
@@ -687,51 +577,26 @@ const styles = StyleSheet.create({
   disabled: { opacity: 0.45 },
 
   header: {
-    paddingHorizontal: space(5),
-    paddingTop: space(2),
-    paddingBottom: space(5),
+    paddingHorizontal: space(4),
+    paddingTop: space(3),
+    paddingBottom: space(4),
     borderRadius: radius.lg,
-    overflow: 'hidden',
-  },
-  headerRing: {
-    position: 'absolute',
-    top: -86,
-    right: -66,
-    width: 218,
-    height: 218,
-    borderRadius: 109,
-    borderWidth: 1,
-    borderColor: 'rgba(251,248,242,0.14)',
-  },
-  headerDot: { position: 'absolute', top: 44, right: 54, width: 7, height: 7, borderRadius: 4, backgroundColor: colors.clay },
-  headerAsterisk: {
-    position: 'absolute',
-    right: -16,
-    bottom: -46,
-    fontFamily: font.family.display,
-    fontSize: 152,
-    lineHeight: 166,
-    color: 'rgba(196,71,43,0.22)',
+    backgroundColor: colors.ink900,
   },
   headerTop: { flexDirection: 'row', alignItems: 'flex-start', gap: space(3) },
-  headerKickerRow: { flexDirection: 'row', alignItems: 'center', gap: space(2), marginBottom: space(2) },
-  headerRule: { width: 18, height: 1, backgroundColor: colors.clay },
-  headerKicker: { ...labelStyle('light'), fontSize: 8, letterSpacing: 2 },
   headerTitle: {
     fontFamily: font.family.display,
-    color: colors.paper,
+    color: colors.white,
     fontSize: font.size.xxl,
-    fontWeight: font.weight.regular,
-    letterSpacing: -0.6,
-    lineHeight: Math.round(font.size.xxl * 1.02),
+    fontWeight: font.weight.bold,
+    letterSpacing: -0.5,
+    lineHeight: Math.round(font.size.xxl * 1.2),
   },
   headerSubtitle: {
-    color: 'rgba(251,248,242,0.52)',
-    fontSize: 9,
-    letterSpacing: 1.4,
-    textTransform: 'uppercase',
-    marginTop: space(2),
-    lineHeight: 15,
+    color: 'rgba(255,255,255,0.64)',
+    fontSize: font.size.sm,
+    marginTop: space(1),
+    lineHeight: 18,
   },
 
   card: {
@@ -748,125 +613,109 @@ const styles = StyleSheet.create({
   rowValue: {
     color: colors.ink900,
     fontSize: font.size.sm,
-    fontWeight: font.weight.semibold,
+    fontWeight: font.weight.medium,
     textAlign: 'right',
     flexShrink: 1,
   },
-  rowValueStrong: { fontFamily: font.family.display, fontSize: font.size.lg, fontWeight: font.weight.regular },
+  rowValueStrong: { fontSize: font.size.md, fontWeight: font.weight.semibold },
 
   sectionTitle: {
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
-    marginTop: space(3),
-    paddingBottom: space(2),
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.line,
-  },
-  sectionTitleLeft: { flexDirection: 'row', alignItems: 'center', gap: space(2) },
-  sectionDiamond: {
-    width: 5,
-    height: 5,
-    backgroundColor: colors.clay,
-    transform: [{ rotate: '45deg' }],
+    marginTop: space(2),
   },
   sectionTitleText: {
-    fontFamily: font.family.display,
-    fontSize: font.size.xl,
-    fontWeight: font.weight.regular,
-    letterSpacing: -0.3,
+    fontSize: font.size.lg,
+    fontWeight: font.weight.semibold,
+    letterSpacing: -0.2,
     color: colors.ink900,
   },
   sectionAction: {
-    ...labelStyle('muted'),
-    fontSize: 8.5,
-    letterSpacing: 1.2,
-    textDecorationLine: 'underline',
-    textDecorationColor: colors.line,
+    fontSize: font.size.sm,
+    fontWeight: font.weight.medium,
+    color: colors.ink500,
   },
 
   marquee: {
-    overflow: 'hidden',
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.line,
-    paddingVertical: space(2.5),
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingVertical: space(3),
   },
-  marqueeTrack: { flexDirection: 'row' },
-  marqueeGroup: { flexDirection: 'row', alignItems: 'center' },
-  marqueeItem: { flexDirection: 'row', alignItems: 'center' },
-  marqueeText: { ...labelStyle('muted'), fontSize: 8.5, letterSpacing: 1.8 },
-  marqueeStar: { color: colors.clay, fontSize: 8, marginHorizontal: space(3) },
+  marqueeText: { ...labelStyle('muted'), fontSize: 11 },
 
   button: {
-    borderRadius: radius.pill,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
-    paddingHorizontal: space(5),
+    flexDirection: 'row',
+    gap: space(2),
+    paddingHorizontal: space(4),
+    borderWidth: 1,
   },
-  buttonInner: { flexDirection: 'row', alignItems: 'center', gap: space(2) },
-  buttonLabel: { fontWeight: font.weight.bold, letterSpacing: 1.3, textTransform: 'uppercase' },
+  buttonLabel: { fontWeight: font.weight.semibold },
 
-  field: { gap: space(1) },
-  fieldLabel: { ...labelStyle('muted'), fontSize: 8.5, letterSpacing: 1.5 },
+  field: { gap: space(1.5) },
+  fieldLabel: { fontSize: font.size.sm, fontWeight: font.weight.medium, color: colors.ink800 },
   input: {
-    backgroundColor: 'transparent',
-    borderBottomWidth: 1,
+    backgroundColor: colors.white,
+    borderWidth: 1,
     borderColor: colors.line,
-    paddingHorizontal: 0,
-    paddingTop: space(2),
-    paddingBottom: space(2),
-    fontSize: font.size.lg,
+    borderRadius: radius.md,
+    paddingHorizontal: space(3),
+    paddingVertical: space(2.5),
+    fontSize: font.size.md,
     color: colors.ink900,
   },
   inputFocused: { borderColor: colors.ink900 },
   inputError: { borderColor: colors.rose },
-  fieldHint: { fontSize: font.size.xs, color: colors.ink400, lineHeight: 15 },
-  fieldError: { fontSize: font.size.xs, color: colors.clay, lineHeight: 15 },
+  fieldHint: { fontSize: font.size.xs, color: colors.ink500, lineHeight: 16 },
+  fieldError: { fontSize: font.size.xs, color: colors.rose, lineHeight: 16 },
 
   chip: {
-    paddingHorizontal: space(3.5),
-    paddingVertical: space(2),
+    paddingHorizontal: space(3),
+    paddingVertical: space(1.5),
     borderRadius: radius.pill,
-    backgroundColor: 'transparent',
+    backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.line,
+    minHeight: 34,
+    justifyContent: 'center',
   },
   chipActive: { backgroundColor: colors.ink900, borderColor: colors.ink900 },
-  chipText: { fontSize: font.size.xs, color: colors.ink600, fontWeight: font.weight.semibold, letterSpacing: 0.4 },
-  chipTextActive: { color: colors.paper },
+  chipText: { fontSize: font.size.sm, color: colors.ink700, fontWeight: font.weight.medium },
+  chipTextActive: { color: colors.white },
 
   banner: {
-    borderRadius: radius.sm,
+    borderRadius: radius.md,
     borderLeftWidth: 3,
-    paddingHorizontal: space(3.5),
-    paddingVertical: space(3),
+    paddingHorizontal: space(3),
+    paddingVertical: space(2.5),
     gap: space(1),
   },
-  bannerTitle: { ...labelStyle('muted'), fontSize: 8.5, letterSpacing: 1.3 },
+  bannerTitle: { fontSize: font.size.sm, fontWeight: font.weight.semibold },
   bannerText: { fontSize: font.size.sm, lineHeight: 19 },
-  bannerAction: { ...labelStyle('muted'), fontSize: 8.5, letterSpacing: 1.2, textDecorationLine: 'underline' },
+  bannerAction: { fontSize: font.size.sm, fontWeight: font.weight.semibold, textDecorationLine: 'underline' },
 
-  badge: { borderRadius: 4, paddingHorizontal: space(2), paddingVertical: 3 },
-  badgeText: { fontSize: 8, fontWeight: font.weight.bold, letterSpacing: 1, textTransform: 'uppercase' },
+  badge: { borderRadius: radius.sm, paddingHorizontal: space(2), paddingVertical: 2 },
+  badgeText: { fontSize: 11, fontWeight: font.weight.semibold },
 
-  empty: { alignItems: 'center', paddingVertical: space(8), paddingHorizontal: space(6), gap: space(2) },
-  emptyIcon: { fontFamily: font.family.display, fontSize: 34, color: colors.clay },
+  empty: { alignItems: 'center', paddingVertical: space(6), paddingHorizontal: space(4), gap: space(1.5) },
+  emptyIcon: { fontSize: 28 },
   emptyTitle: {
-    fontFamily: font.family.display,
-    fontSize: font.size.xl,
-    fontWeight: font.weight.regular,
+    fontSize: font.size.lg,
+    fontWeight: font.weight.semibold,
     color: colors.ink900,
     textAlign: 'center',
   },
   emptyMessage: { fontSize: font.size.sm, color: colors.ink500, textAlign: 'center', lineHeight: 19 },
 
-  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space(3), paddingVertical: space(10) },
-  loadingLabel: { ...labelStyle('muted'), fontSize: 8.5, letterSpacing: 1.6 },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space(2), paddingVertical: space(10) },
+  loadingLabel: { fontSize: font.size.sm, color: colors.ink500 },
 
   sheetBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(11,10,7,0.72)',
+    backgroundColor: 'rgba(9,9,11,0.5)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: space(5),
@@ -874,39 +723,29 @@ const styles = StyleSheet.create({
   sheetCard: {
     width: '100%',
     maxWidth: 380,
-    backgroundColor: colors.paper,
+    backgroundColor: colors.white,
     borderRadius: radius.xl,
-    padding: space(6),
-    paddingTop: space(6),
-    gap: space(2.5),
+    padding: space(5),
+    gap: space(2),
     ...shadow.raised,
   },
-  sheetRule: { position: 'absolute', top: 0, left: space(6), width: 42, height: 2, backgroundColor: colors.clay },
-  sheetKicker: { ...labelStyle('muted'), fontSize: 8, letterSpacing: 2 },
   sheetTitle: {
-    fontFamily: font.family.display,
-    fontSize: font.size.xxl,
-    fontWeight: font.weight.regular,
+    fontSize: font.size.xl,
+    fontWeight: font.weight.semibold,
     color: colors.ink900,
-    letterSpacing: -0.6,
-    lineHeight: 34,
+    letterSpacing: -0.2,
   },
   sheetMessage: { fontSize: font.size.sm, color: colors.ink600, lineHeight: 20 },
   sheetMessageError: { color: colors.rose },
   sheetActions: { flexDirection: 'row', gap: space(2), marginTop: space(2) },
 
   statTile: { flex: 1, gap: 2 },
-  statLabel: { ...labelStyle('muted'), fontSize: 8, letterSpacing: 1.2 },
-  statValue: {
-    fontFamily: font.family.display,
-    fontSize: font.size.xxl,
-    fontWeight: font.weight.regular,
-    letterSpacing: -0.5,
-  },
-  statSub: { fontSize: 9, color: colors.ink400 },
+  statLabel: { fontSize: 11, fontWeight: font.weight.medium, color: colors.ink500 },
+  statValue: { fontSize: font.size.xl, fontWeight: font.weight.semibold, letterSpacing: -0.3 },
+  statSub: { fontSize: 11, color: colors.ink400 },
 
-  barValue: { fontSize: 8, color: colors.ink500, marginBottom: 2 },
-  barLabel: { fontSize: 8, color: colors.ink400, textAlign: 'center' },
-  progressTrack: { height: 3, backgroundColor: colors.line, overflow: 'hidden' },
-  progressFill: { height: '100%' },
+  barValue: { fontSize: 10, color: colors.ink500, marginBottom: 2 },
+  barLabel: { fontSize: 10, color: colors.ink400, textAlign: 'center' },
+  progressTrack: { height: 6, borderRadius: 3, backgroundColor: colors.ink100, overflow: 'hidden' },
+  progressFill: { height: '100%', borderRadius: 3 },
 });

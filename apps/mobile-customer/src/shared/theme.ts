@@ -4,132 +4,123 @@
  * Re-run: bash scripts/sync-mobile-shared.sh
  * ------------------------------------------------------------------ */
 /**
- * The SalonPro mobile design language — "atelier".
+ * SalonPro mobile design system — clean, neutral, shadcn-inspired.
  *
- * Paper, ink and a single vermilion accent. A high-contrast serif for display,
- * a quiet sans for the work, hairline rules instead of drop shadows, and labels
- * set small and wide like a printed lookbook. It is deliberately not a gradient
- * dashboard: a salon floor is busy enough.
+ * One neutral zinc ramp, white surfaces, hairline borders, a near-black primary
+ * and a single restrained terracotta accent used only for attention. Type is the
+ * system sans at a small, deliberate scale. No gradients, no ornaments, no
+ * drop shadows: the interface should disappear behind the work.
+ *
+ * Token names are kept stable so every screen follows the system from here.
  */
 import { Platform, type TextStyle, type ViewStyle } from 'react-native';
 
 export const colors = {
-  /* Brand — vermilion clay. Used for attention, never for whole surfaces. */
-  brand50: '#F8EDE7',
-  brand100: '#F0DCD2',
-  brand200: '#E3C0B1',
-  brand300: '#D19C86',
-  brand400: '#C27052',
-  brand500: '#C4472B',
-  brand600: '#A93A22',
-  brand700: '#8A2F1B',
-  brand800: '#6B2515',
-  brand900: '#4B190E',
+  /* Primary ramp — zinc (near-black is the primary action colour). */
+  brand50: '#FAFAFA',
+  brand100: '#F4F4F5',
+  brand200: '#E4E4E7',
+  brand300: '#D4D4D8',
+  brand400: '#A1A1AA',
+  brand500: '#71717A',
+  brand600: '#52525B',
+  brand700: '#3F3F46',
+  brand800: '#27272A',
+  brand900: '#18181B',
 
-  /* Neutrals — warm paper & ink */
-  ink50: '#FAF7F1',
-  ink100: '#E9E2D6',
-  ink200: '#D8CEBE',
-  ink300: '#B5A997',
-  ink400: '#8C8172',
-  ink500: '#6E6557',
-  ink600: '#514B40',
-  ink700: '#3B362D',
-  ink800: '#24211A',
-  ink900: '#17150F',
-  ink950: '#0B0A07',
+  /* Foreground / neutral ramp. */
+  ink50: '#FAFAFA',
+  ink100: '#F4F4F5',
+  ink200: '#E4E4E7',
+  ink300: '#D4D4D8',
+  ink400: '#A1A1AA',
+  ink500: '#71717A',
+  ink600: '#52525B',
+  ink700: '#3F3F46',
+  ink800: '#27272A',
+  ink900: '#18181B',
+  ink950: '#09090B',
 
-  /* Accents — dusty, natural, never candy */
-  mint: '#3F6B52',
-  mintSoft: '#E6EDE4',
-  amber: '#A9762B',
-  amberSoft: '#F6EBD8',
-  sky: '#4A6D8A',
-  skySoft: '#E6EDF2',
-  lilac: '#6B5F7A',
-  lilacSoft: '#ECE8F0',
-  rose: '#A8474E',
-  roseSoft: '#F5E4E4',
-  coral: '#C4472B',
-  coralSoft: '#F4E2DA',
-  lemon: '#B8912F',
-  lemonSoft: '#F6EED6',
-  grape: '#45403C',
+  /* Semantic accents — soft background + readable foreground. */
+  mint: '#15803D',
+  mintSoft: '#DCFCE7',
+  amber: '#B45309',
+  amberSoft: '#FEF3C7',
+  sky: '#1D4ED8',
+  skySoft: '#DBEAFE',
+  lilac: '#6D28D9',
+  lilacSoft: '#EDE9FE',
+  rose: '#DC2626',
+  roseSoft: '#FEE2E2',
+  coral: '#C2410C',
+  coralSoft: '#FFEDD5',
+  lemon: '#A16207',
+  lemonSoft: '#FEF9C3',
+  grape: '#3F3F46',
 
-  /* Surfaces */
-  white: '#FBF8F2',
-  paper: '#FBF8F2',
-  line: '#DCD3C3',
-  lineSoft: '#E7DFD1',
-  clay: '#C4472B',
-  claySoft: '#F4E2DA',
-  brass: '#C9A35C',
-  brassSoft: '#F4E9D3',
-  olive: '#45523F',
-  oliveSoft: '#E6E9DF',
-  canvas: '#F2EDE4',
+  /* Surfaces and lines. */
+  white: '#FFFFFF',
+  paper: '#FFFFFF',
+  line: '#E4E4E7',
+  lineSoft: '#F1F1F3',
+  clay: '#C2410C',
+  claySoft: '#FFEDD5',
+  brass: '#A16207',
+  brassSoft: '#FEF9C3',
+  olive: '#15803D',
+  oliveSoft: '#DCFCE7',
+  canvas: '#FAFAFA',
 } as const;
 
+/** Kept for screens that still draw a legacy gradient; the system is flat. */
 export const gradients = {
-  header: ['#17150F', '#2A251C'] as const,
-  primary: ['#17150F', '#24211A'] as const,
-  mint: ['#2F4A3B', '#3F6B52'] as const,
-  gold: ['#7A5A22', '#B8912F'] as const,
-  lilac: ['#3B3648', '#6B5F7A'] as const,
-  coral: ['#8A2F1B', '#C4472B'] as const,
-  night: ['#0B0A07', '#24211A'] as const,
+  header: ['#18181B', '#18181B'] as const,
+  primary: ['#18181B', '#18181B'] as const,
+  mint: ['#15803D', '#15803D'] as const,
+  gold: ['#A16207', '#A16207'] as const,
+  lilac: ['#6D28D9', '#6D28D9'] as const,
+  coral: ['#C2410C', '#C2410C'] as const,
+  night: ['#09090B', '#09090B'] as const,
 };
 
-/** A rotating set of dusted accents, for category dots and charts. */
-export const accents = [colors.clay, colors.olive, colors.brass, colors.sky, colors.lilac, colors.rose] as const;
+/** Data-visualisation accents. */
+export const accents = [colors.ink900, colors.sky, colors.mint, colors.amber, colors.rose, colors.lilac] as const;
 
-/** 4pt grid. */
+/** 4pt spacing grid. */
 export const space = (steps: number) => steps * 4;
 
 export const radius = {
-  sm: 10,
-  md: 14,
-  lg: 20,
-  xl: 28,
+  sm: 6,
+  md: 10,
+  lg: 12,
+  xl: 16,
   pill: 999,
 } as const;
 
 export const font = {
-  size: { xs: 10, sm: 12.5, md: 14.5, lg: 17, xl: 22, xxl: 30, hero: 44 },
+  size: { xs: 11, sm: 13, md: 15, lg: 17, xl: 20, xxl: 26, hero: 36 },
   weight: { regular: '400', medium: '500', semibold: '600', bold: '700', heavy: '800' },
-  /**
-   * Instrument Serif ships in the Android assets (`assets/fonts`), so the
-   * display face is the same on every handset without a network fetch. iOS
-   * falls back to Georgia until the font is linked there.
-   */
   family: {
+    /** System sans: consistent, fast, and never a decorative display face. */
     display: Platform.select({
-      android: 'InstrumentSerif',
-      ios: 'Georgia',
-      default: 'Georgia',
+      ios: 'System',
+      android: 'sans-serif',
+      default: 'sans-serif',
     }) as string,
-    mono: Platform.select({ ios: 'Menlo', default: 'monospace' }) as string,
+    mono: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }) as string,
   },
 } as const;
 
-/** Hairline-first elevation. Paper should look like paper, not a floating tile. */
+/** Flat elevation: surfaces separate with borders, not shadows. */
 export const shadow: Record<'card' | 'raised' | 'none', ViewStyle> = {
-  card: Platform.select({
-    android: { elevation: 1 },
-    default: {
-      shadowColor: '#17150F',
-      shadowOpacity: 0.05,
-      shadowRadius: 12,
-      shadowOffset: { width: 0, height: 4 },
-    },
-  }) as ViewStyle,
+  card: Platform.select({ android: { elevation: 0 }, default: {} }) as ViewStyle,
   raised: Platform.select({
-    android: { elevation: 4 },
+    android: { elevation: 6 },
     default: {
-      shadowColor: '#17150F',
+      shadowColor: '#09090B',
       shadowOpacity: 0.12,
       shadowRadius: 24,
-      shadowOffset: { width: 0, height: 12 },
+      shadowOffset: { width: 0, height: 10 },
     },
   }) as ViewStyle,
   none: {},
@@ -138,33 +129,32 @@ export const shadow: Record<'card' | 'raised' | 'none', ViewStyle> = {
 export const heading = (level: 'hero' | 'xxl' | 'xl' | 'lg' = 'lg'): TextStyle => ({
   fontFamily: font.family.display,
   fontSize: font.size[level],
-  fontWeight: font.weight.regular,
+  fontWeight: font.weight.bold,
   color: colors.ink900,
-  letterSpacing: level === 'hero' ? -1.2 : -0.5,
-  lineHeight: Math.round(font.size[level] * 1.04),
+  letterSpacing: level === 'hero' ? -0.8 : -0.3,
+  lineHeight: Math.round(font.size[level] * 1.2),
 });
 
-/** Micro-label: the small, wide, printed caption used above every block. */
+/** Small caption used above groups and beside values. */
 export const label = (tone: 'muted' | 'ink' | 'light' = 'muted'): TextStyle => ({
   fontFamily: Platform.select({ android: 'sans-serif-medium', default: undefined }),
-  fontSize: 9,
-  fontWeight: font.weight.bold,
-  letterSpacing: 1.5,
-  textTransform: 'uppercase',
-  color: tone === 'ink' ? colors.ink800 : tone === 'light' ? 'rgba(251,248,242,0.55)' : colors.ink500,
+  fontSize: 11,
+  fontWeight: font.weight.medium,
+  letterSpacing: 0,
+  color: tone === 'ink' ? colors.ink800 : tone === 'light' ? 'rgba(255,255,255,0.64)' : colors.ink500,
 });
 
 export const motion = {
-  fast: 130,
-  base: 240,
-  slow: 460,
-  spring: { damping: 18, stiffness: 220, mass: 0.65 },
+  fast: 110,
+  base: 180,
+  slow: 260,
+  spring: { damping: 20, stiffness: 240, mass: 0.7 },
 } as const;
 
 export const body = (tone: 'strong' | 'base' | 'muted' = 'base'): TextStyle => ({
   fontSize: font.size.md,
-  lineHeight: 21,
-  color: tone === 'strong' ? colors.ink800 : tone === 'muted' ? colors.ink500 : colors.ink700,
+  lineHeight: 22,
+  color: tone === 'strong' ? colors.ink900 : tone === 'muted' ? colors.ink500 : colors.ink700,
 });
 
 /** Colour for an appointment / payment status chip. */
@@ -173,7 +163,7 @@ export function statusColors(status: string): { bg: string; fg: string } {
     case 'completed':
     case 'paid':
     case 'posted':
-      return { bg: colors.oliveSoft, fg: colors.mint };
+      return { bg: colors.mintSoft, fg: colors.mint };
     case 'confirmed':
     case 'in_progress':
       return { bg: colors.skySoft, fg: colors.sky };

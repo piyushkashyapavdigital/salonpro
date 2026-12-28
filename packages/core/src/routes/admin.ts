@@ -135,19 +135,21 @@ adminRouter.get(
     const query = z
       .object({ date: dateSchema, branchId: z.string().optional(), staffId: z.string().optional() })
       .parse(req.query);
+    const scopedBranches = query.branchId ? branchIds.filter((b) => b === query.branchId) : branchIds;
+    if (query.branchId && !scopedBranches.length) throw forbidden('You are not authorised for that branch.');
     const staff = await all(
       "SELECT s.id, u.name, s.designation, s.branchId FROM staff s JOIN users u ON u.id = s.userId WHERE s.salonId = ? AND s.status = 'active'",
       salonId,
     );
     const appointments = await listAppointments({
       salonId,
-      branchIds: branchIds.filter((b) => (query.branchId ? b === query.branchId : true)),
+      branchIds: scopedBranches,
       date: query.date,
       staffId: query.staffId,
       limit: 300,
     });
     const branch = query.branchId
-      ? await one('SELECT * FROM branches WHERE id = ?', query.branchId)
+      ? await one('SELECT * FROM branches WHERE id = ? AND salonId = ?', query.branchId, salonId)
       : await one('SELECT * FROM branches WHERE salonId = ? ORDER BY name LIMIT 1', salonId);
     const openingHours = branch ? parseJson(branch.openingHours, fullWeekHours()) : fullWeekHours();
     res.json({
@@ -155,7 +157,9 @@ adminRouter.get(
       staff,
       appointments,
       openingHours,
-      holidays: await all('SELECT * FROM holidays WHERE date = ?', query.date),
+      holidays: branch
+        ? await all('SELECT * FROM holidays WHERE date = ? AND branchId = ?', query.date, branch.id)
+        : [],
     });
   }),
 );
@@ -273,6 +277,7 @@ adminRouter.post(
   handler(async (req, res) => {
     const appt = await getAppointment(req.params.id!);
     if (!appt) throw notFound('Appointment not found.');
+    if (!(await scope(req)).branchIds.includes(appt.branchId)) throw forbidden();
     res.json({
       appointment: await changeStatus({ auth: req.auth!, appointmentId: appt.id, status: 'no_show', reason: 'Marked no-show' }),
     });
@@ -282,10 +287,11 @@ adminRouter.post(
 adminRouter.get(
   '/availability',
   handler(async (req, res) => {
-    const { salonId } = await scope(req);
+    const { salonId, branchIds } = await scope(req);
     const query = z
       .object({ branchId: z.string(), date: dateSchema, serviceIds: z.string(), staffId: z.string().optional() })
       .parse(req.query);
+    if (!branchIds.includes(query.branchId)) throw forbidden('You are not authorised for that branch.');
     const settings = readSettings(
       (await one<{ settings: string }>('SELECT settings FROM salons WHERE id = ?', salonId))?.settings,
     );
@@ -354,8 +360,12 @@ adminRouter.get(
       wallet,
       appointments: await listAppointments({ salonId, customerId: id, limit: 100 }),
       transactions,
-      rewards: await all('SELECT * FROM reward_transactions WHERE customerId = ? ORDER BY createdAt DESC', id),
-      referrals: await all('SELECT * FROM referrals WHERE referrerId = ? OR referredCustomerId = ? ORDER BY createdAt DESC', id, id),
+      rewards: await all(
+        'SELECT rt.* FROM reward_transactions rt WHERE rt.customerId = ? AND rt.referralId IN (SELECT id FROM referrals WHERE salonId = ?) ORDER BY rt.createdAt DESC',
+        id,
+        salonId,
+      ),
+      referrals: await all('SELECT * FROM referrals WHERE salonId = ? AND (referrerId = ? OR referredCustomerId = ?) ORDER BY createdAt DESC', salonId, id, id),
       notifications: (await listNotifications(salonId, { limit: 50 })).filter((n) => n.customerId === id),
       loyalty: await one('SELECT * FROM loyalty_accounts WHERE customerId = ?', id),
     });
@@ -374,6 +384,8 @@ adminRouter.post(
         reason: z.string().min(6).max(300),
       })
       .parse(req.body);
+    const profile = await one('SELECT customerId FROM customer_profiles WHERE customerId = ? AND salonId = ?', req.params.id!, salonId);
+    if (!profile) throw notFound('Customer not found.');
     const wallet = await getOrCreateWallet(salonId, req.params.id!);
     const entry = await adjust({
       walletId: wallet.id,
@@ -393,8 +405,11 @@ adminRouter.post(
   '/customers/:id/consent',
   requireCapability(can.viewCustomers),
   handler(async (req, res) => {
+    const { salonId } = await scope(req);
     const body = z.object({ marketingConsent: z.boolean() }).parse(req.body);
-    await run('UPDATE customer_profiles SET marketingConsent = ? WHERE customerId = ?', body.marketingConsent, req.params.id!);
+    const profile = await one('SELECT customerId FROM customer_profiles WHERE customerId = ? AND salonId = ?', req.params.id!, salonId);
+    if (!profile) throw notFound('Customer not found.');
+    await run('UPDATE customer_profiles SET marketingConsent = ? WHERE customerId = ? AND salonId = ?', body.marketingConsent, req.params.id!, salonId);
     await audit(req.auth!.id, 'customer.consent', 'user', req.params.id!, body, req.ip);
     res.json({ ok: true });
   }),
@@ -751,7 +766,7 @@ adminRouter.post(
   '/staff',
   requireCapability(can.manageStaff),
   handler(async (req, res) => {
-    const { salonId } = await scope(req);
+    const { salonId, branchIds } = await scope(req);
     const body = staffSchema.parse(req.body);
     if (!body.userId && (!body.name || !body.phone)) throw badRequest('Provide a name and phone, or an existing user.');
     /* A simple add should just work: fall back to the salon's branch and a
@@ -764,15 +779,44 @@ adminRouter.post(
       if (!fallback) throw badRequest('Create a branch before adding staff.');
       body.branchId = fallback.id;
     }
+    const branch = await one<{ id: string }>('SELECT id FROM branches WHERE id = ? AND salonId = ?', body.branchId, salonId);
+    if (!branch) throw badRequest('That branch does not belong to this salon.');
+    if (req.auth!.role !== 'super_admin' && !branchIds.includes(body.branchId)) {
+      throw forbidden('You are not authorised for that branch.');
+    }
     body.designation = body.designation ?? 'Stylist';
     const role = body.role ?? 'salon_staff';
+    /* Only an owner may create another manager or owner. A manager can add
+     * stylists and receptionists, never escalate someone above themselves. */
+    if (role !== 'salon_staff' && role !== 'receptionist') {
+      if (req.auth!.role !== 'salon_owner' && req.auth!.role !== 'super_admin') {
+        throw forbidden('Only an owner can add a manager or another owner.');
+      }
+    }
     let userId = body.userId;
     const now = new Date().toISOString();
+    if (userId) {
+      const target = await one<{ id: string; role: string }>('SELECT id, role FROM users WHERE id = ?', userId);
+      if (!target) throw notFound('User not found.');
+      const existingStaff = await one("SELECT id FROM staff WHERE userId = ? AND salonId = ?", userId, salonId);
+      if (!existingStaff && target.role !== 'customer') {
+        throw conflict('That account belongs to another salon or role.');
+      }
+    }
     if (!userId) {
       const phone = body.phone!.replace(/\D/g, '').slice(-10);
-      const existing = await one<{ id: string }>('SELECT id FROM users WHERE phone = ?', phone);
-      if (existing) userId = existing.id;
-      else {
+      const existing = await one<{ id: string; role: string }>('SELECT id, role FROM users WHERE phone = ?', phone);
+      if (existing) {
+        const existingStaff = await one('SELECT id FROM staff WHERE userId = ? AND salonId = ?', existing.id, salonId);
+        const isOwnerHere = await one('SELECT id FROM salons WHERE ownerId = ? AND id = ?', existing.id, salonId);
+        if (!existingStaff && !isOwnerHere && existing.role !== 'customer') {
+          throw conflict('That phone number belongs to an account of another salon.');
+        }
+        userId = existing.id;
+        if (!existingStaff && existing.role === 'customer') {
+          await run('UPDATE users SET role = ?, updatedAt = ? WHERE id = ?', role, now, userId);
+        }
+      } else {
         userId = crypto.randomUUID();
         await run('INSERT INTO users (id, name, phone, role, status, isDemo, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?)',
           userId, body.name!, phone, role, 'active', 0, now, now);
@@ -799,6 +843,14 @@ adminRouter.patch(
     const staff = await one('SELECT * FROM staff WHERE id = ? AND salonId = ?', req.params.id!, salonId);
     if (!staff) throw notFound('Staff member not found.');
     const body = staffSchema.partial().parse(req.body);
+    if (body.branchId) {
+      const target = await one('SELECT id FROM branches WHERE id = ? AND salonId = ?', body.branchId, salonId);
+      if (!target) throw badRequest('That branch does not belong to this salon.');
+      const { branchIds } = await scope(req);
+      if (req.auth!.role !== 'super_admin' && !branchIds.includes(body.branchId)) {
+        throw forbidden('You are not authorised for that branch.');
+      }
+    }
     await run(
       'UPDATE staff SET designation = ?, workingHours = ?, commissionRules = ?, status = ?, branchId = ? WHERE id = ?',
       body.designation ?? staff.designation,
@@ -1066,10 +1118,15 @@ adminRouter.get(
               (SELECT string_agg(b.name, ',') FROM user_branches ub JOIN branches b ON b.id = ub.branchId WHERE ub.userId = u.id) AS branchNames,
               (SELECT COUNT(*) FROM sessions s WHERE s.userId = u.id AND s.revokedAt IS NULL AND s.expiresAt > ?) AS activeSessions
          FROM users u
-        WHERE u.role <> 'customer'
-           OR EXISTS (SELECT 1 FROM referrals r WHERE r.salonId = ? AND (r.referrerId = u.id OR r.referredCustomerId = u.id))
+        WHERE u.id IN (SELECT ownerId FROM salons WHERE id = ? AND ownerId IS NOT NULL)
+           OR EXISTS (SELECT 1 FROM staff st WHERE st.userId = u.id AND st.salonId = ?)
+           OR EXISTS (SELECT 1 FROM user_branches ub JOIN branches b ON b.id = ub.branchId WHERE ub.userId = u.id AND b.salonId = ?)
+           OR EXISTS (SELECT 1 FROM customer_profiles cp WHERE cp.customerId = u.id AND cp.salonId = ?)
         ORDER BY u.role, u.name`,
       new Date().toISOString(),
+      salonId,
+      salonId,
+      salonId,
       salonId,
     );
     res.json({ users });
@@ -1080,9 +1137,29 @@ adminRouter.patch(
   '/users/:id',
   requireCapability(can.manageSettings, 'Only an owner can change roles.'),
   handler(async (req, res) => {
+    const { salonId } = await scope(req);
     const body = userUpdateSchema.parse(req.body);
     const user = await one<{ id: string; role: string }>('SELECT id, role FROM users WHERE id = ?', req.params.id!);
     if (!user) throw notFound('User not found.');
+    /* The account must belong to this salon: its owner, staff, branch member
+     * or customer. Another tenant's account is invisible here. */
+    const member = await one(
+      `SELECT 1 FROM salons WHERE id = ? AND ownerId = ?
+       UNION SELECT 1 FROM staff WHERE salonId = ? AND userId = ?
+       UNION SELECT 1 FROM user_branches ub JOIN branches b ON b.id = ub.branchId WHERE b.salonId = ? AND ub.userId = ?
+       UNION SELECT 1 FROM customer_profiles WHERE salonId = ? AND customerId = ?
+       LIMIT 1`,
+      salonId, user.id, salonId, user.id, salonId, user.id, salonId, user.id,
+    );
+    if (!member) throw notFound('User not found.');
+    if (user.role === 'super_admin') throw forbidden('A platform administrator cannot be changed here.');
+    if (body.role === 'super_admin') throw forbidden('A salon cannot grant platform administrator access.');
+    if (body.role && body.role !== user.role && req.auth!.role !== 'salon_owner' && req.auth!.role !== 'super_admin') {
+      throw forbidden('Only an owner can change roles.');
+    }
+    if (user.role === 'salon_owner' && body.role && body.role !== 'salon_owner' && user.id !== req.auth!.id) {
+      throw forbidden('An owner account cannot be demoted from here.');
+    }
     if (user.id === req.auth!.id && body.role && body.role !== user.role) throw badRequest('You cannot change your own role.');
     if (body.role) await run('UPDATE users SET role = ?, updatedAt = ? WHERE id = ?', body.role, new Date().toISOString(), user.id);
     if (body.name) await run('UPDATE users SET name = ?, updatedAt = ? WHERE id = ?', body.name, new Date().toISOString(), user.id);
@@ -1100,11 +1177,18 @@ adminRouter.get(
   '/audit',
   requireCapability(can.viewAudit, 'Only an owner can read the audit log.'),
   handler(async (req, res) => {
+    const { salonId } = await scope(req);
     const query = z
       .object({ limit: z.coerce.number().int().max(500).optional(), entityType: z.string().optional(), action: z.string().optional() })
       .parse(req.query);
-    const clauses: string[] = ['1=1'];
-    const params: (string | number)[] = [];
+    /* Only entries written by this salon's people, or about this salon. */
+    const clauses: string[] = [
+      `((al.entityType = 'salon' AND al.entityId = ?)
+        OR al.actorId IN (SELECT ownerId FROM salons WHERE id = ? AND ownerId IS NOT NULL)
+        OR al.actorId IN (SELECT userId FROM staff WHERE salonId = ?)
+        OR al.actorId IN (SELECT ub.userId FROM user_branches ub JOIN branches b ON b.id = ub.branchId WHERE b.salonId = ?))`,
+    ];
+    const params: (string | number)[] = [salonId, salonId, salonId, salonId];
     if (query.entityType) {
       clauses.push('al.entityType = ?');
       params.push(query.entityType);

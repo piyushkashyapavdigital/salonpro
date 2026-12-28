@@ -9,11 +9,11 @@
  */
 export const BUILD_API_BASE = 'https://salonpro-rosy.vercel.app';
 
-/** One-tap options shown next to the address field. */
-export const SERVER_PRESETS: string[] = [
-  'http://192.168.1.34:4000',
-  'http://10.0.2.2:4000',
-];
+/** One-tap LAN options, shown in development builds only. Release builds are HTTPS-only. */
+const DEV_BUILD = typeof __DEV__ !== 'undefined' && __DEV__;
+export const SERVER_PRESETS: string[] = DEV_BUILD
+  ? ['http://192.168.1.34:4000', 'http://10.0.2.2:4000']
+  : [];
 
 export const APP_VERSION = '1.0.5';
 export const APP_NAME = 'SalonPro Admin';

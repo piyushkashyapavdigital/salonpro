@@ -126,6 +126,7 @@ paymentsRouter.post(
     }
 
     const fresh = (await getOrder(order.id))!;
+    const simulated = PAYMENT_MODE === 'simulated' && env.allowPaymentSimulation;
     res.status(201).json({
       order: toPaymentOrder(fresh),
       checkout: {
@@ -138,9 +139,9 @@ paymentsRouter.post(
         name: 'SalonPro',
         description: label,
         prefill: { name: req.auth!.name, contact: req.auth!.phone },
-        /** Only present in simulated mode so the test checkout can be exercised end to end. */
-        simulatedSignature: PAYMENT_MODE === 'simulated' ? signCheckout(fresh.razorpayOrderId, `pay_sim_${fresh.id}`) : undefined,
-        simulatedPaymentId: PAYMENT_MODE === 'simulated' ? `pay_sim_${fresh.id}` : undefined,
+        /** Only present when simulated checkout is allowed, so the test checkout can be exercised end to end. */
+        simulatedSignature: simulated ? signCheckout(fresh.razorpayOrderId, `pay_sim_${fresh.id}`) : undefined,
+        simulatedPaymentId: simulated ? `pay_sim_${fresh.id}` : undefined,
       },
       offer: { payAmount: amount, bonusAmount: bonus, totalValue: amount + bonus, label },
     });
@@ -319,6 +320,7 @@ paymentsRouter.post(
     const order = await getOrderByRazorpayId(body.razorpayOrderId);
     if (!order) throw notFound('Payment order not found.');
     if (order.customerId !== req.auth!.id) throw badRequest('That payment does not belong to this account.');
+    if (order.mode !== 'simulated') throw badRequest('Only simulated orders can be completed through the test checkout.');
 
     if (body.outcome === 'failure') {
       await markAttempted(order.id);
@@ -371,18 +373,38 @@ paymentsRouter.post(
     const orderId: string | undefined = paymentEntity.order_id;
 
     if (!eventId) throw badRequest('Webhook is missing an event id.');
-    if (!(await claimEvent(eventId, type, null, payload))) {
-      return res.json({ ok: true, duplicate: true });
-    }
 
     const order = orderId ? await getOrderByRazorpayId(orderId) : undefined;
     if (!order) return res.json({ ok: true, ignored: 'unknown_order' });
 
     if (type === 'payment.captured' || type === 'order.paid') {
+      /* Never credit on a mismatched amount or currency: a signed event for a
+       * small payment must not settle a larger order. Simulated orders are
+       * driven by the server-signed test checkout, so live-only checks apply. */
+      if (order.mode !== 'simulated') {
+        const paidAmount = Number(paymentEntity.amount ?? 0);
+        const currency = String(paymentEntity.currency ?? order.currency ?? 'INR').toUpperCase();
+        if (!Number.isFinite(paidAmount) || paidAmount !== order.amount) {
+          return res.status(400).json({ error: 'amount_mismatch' });
+        }
+        if (currency !== String(order.currency).toUpperCase()) {
+          return res.status(400).json({ error: 'currency_mismatch' });
+        }
+        if (paymentEntity.status && paymentEntity.status !== 'captured') {
+          return res.status(400).json({ error: 'not_captured' });
+        }
+      }
+      if (!(await claimEvent(eventId, type, order.id, payload))) {
+        return res.json({ ok: true, duplicate: true });
+      }
       const paymentId = String(paymentEntity.id ?? `pay_wh_${order.id}`);
       if (order.purpose === 'wallet_recharge') await applyRecharge(order.id, paymentId, `webhook:${eventId}`);
       else await settleAppointmentPayment(order.id, paymentId);
       return res.json({ ok: true, credited: true });
+    }
+
+    if (!(await claimEvent(eventId, type, order.id, payload))) {
+      return res.json({ ok: true, duplicate: true });
     }
 
     if (type === 'payment.failed') {

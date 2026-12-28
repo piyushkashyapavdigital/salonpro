@@ -69,6 +69,9 @@ catalogRouter.get(
   requireAuth,
   handler(async (req, res) => {
     const branchId = z.string().min(1).parse(req.query.branchId);
+    const salonId = await scopedSalonId(req.auth!);
+    const branch = await one('SELECT id FROM branches WHERE id = ? AND salonId = ?', branchId, salonId);
+    if (!branch) throw notFound('Branch not found.');
     const includeInactive = req.query.includeInactive === 'true' && req.auth!.role !== 'customer';
     const staff = await staffForBranch(branchId, includeInactive);
     const rows = [];
@@ -106,6 +109,8 @@ catalogRouter.get(
       .parse(req.query);
 
     const salonId = await scopedSalonId(req.auth!);
+    const branch = await one('SELECT id FROM branches WHERE id = ? AND salonId = ?', query.branchId, salonId);
+    if (!branch) throw notFound('Branch not found.');
     const serviceIds = query.serviceIds.split(',').filter(Boolean);
     const services = await resolveServices(salonId, query.branchId, serviceIds);
     const settings = readSettings(

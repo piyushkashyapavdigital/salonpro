@@ -47,7 +47,9 @@ authRouter.post(
     const phone = normalizePhone(body.phone);
     if (!phoneSchema.safeParse(phone).success) throw badRequest('Enter a valid 10 digit mobile number.');
 
+    const ip = clientIp(req);
     await assertUnderRateLimit(`otp:${phone}`, 'otp_request', env.otpRateLimitPerHour, 60);
+    await assertUnderRateLimit(`otp-ip:${ip}`, 'otp_request', 30, 10);
 
     /*
      * Truth rule: never claim an SMS went out when no provider is configured.
@@ -77,6 +79,7 @@ authRouter.post(
       now.toISOString(),
     );
     await recordAttempt(`otp:${phone}`, 'otp_request');
+    await recordAttempt(`otp-ip:${ip}`, 'otp_request');
 
     const existingUser = await one<{ id: string }>('SELECT id FROM users WHERE phone = ?', phone);
 
@@ -108,8 +111,10 @@ authRouter.post(
       })
       .parse(req.body);
     const phone = normalizePhone(body.phone);
+    const ip = clientIp(req);
 
     await assertUnderRateLimit(`verify:${phone}`, 'otp_verify', env.otpMaxAttempts * 3, 15);
+    await assertUnderRateLimit(`verify-ip:${ip}`, 'otp_verify', 60, 15);
 
     const record = await one<{
       id: string;
@@ -127,9 +132,11 @@ authRouter.post(
     if (new Date(record.expiresAt).getTime() < Date.now()) throw badRequest('That OTP has expired. Request a new one.');
     if (record.attempts >= env.otpMaxAttempts) throw badRequest('Too many incorrect attempts. Request a new OTP.');
 
-    const matches =
-      crypto.createHash('sha256').update(body.code.trim()).digest('hex') === record.codeHash;
+    const submitted = Buffer.from(crypto.createHash('sha256').update(body.code.trim()).digest('hex'));
+    const expected = Buffer.from(record.codeHash);
+    const matches = submitted.length === expected.length && crypto.timingSafeEqual(submitted, expected);
     if (!matches) {
+      await recordAttempt(`verify-ip:${ip}`, 'otp_verify');
       await run('UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?', record.id);
       throw badRequest('That OTP is not correct.');
     }
@@ -154,7 +161,7 @@ authRouter.post(
         );
         await run(
           'INSERT INTO customer_profiles (customerId, salonId, totalVisits, totalCompletedSpend, preferredServices, marketingConsent, createdAt) VALUES (?,?,?,?,?,?,?)',
-          id, salon.id, 0, 0, '[]', 1, now,
+          id, salon.id, 0, 0, '[]', 0, now,
         );
         await savePreferences(id, {});
         await ensureReferralCode(salon.id, id);

@@ -1,41 +1,55 @@
 /* ------------------------------------------------------------------ */
-/* SalonPro — foundation                                               */
+/* SalonPro web — shadcn-inspired foundations                          */
 /*                                                                     */
-/* One editorial system for every public surface: bone paper, ink      */
-/* type, a single vermilion accent. No gradients-as-decoration, no     */
-/* glassmorphism, no stock "AI" purple. Type does the work.            */
+/* Neutral zinc ramp, white surfaces, hairline borders, near-black     */
+/* primary and one restrained terracotta accent. Flat and quiet.       */
 /* ------------------------------------------------------------------ */
 
 :root {
-  --bone: #f2ede4;
-  --bone-deep: #eae3d6;
-  --paper: #fbf8f2;
-  --ink: #15130e;
-  --ink-2: #24211a;
-  --ink-3: #3a352b;
-  --muted: #6f675a;
-  --muted-2: #8d8476;
-  --line: #dcd3c3;
-  --line-soft: #e7dfd1;
-  --clay: #c4472b;
-  --clay-deep: #9c3320;
-  --clay-soft: #f2ded5;
-  --olive: #45523f;
-  --olive-soft: #e6e9df;
-  --brass: #c9a35c;
-  --brass-soft: #f4e9d3;
-  --sage: #3f6b52;
+  --background: #ffffff;
+  --foreground: #09090b;
+  --muted: #f4f4f5;
+  --muted-foreground: #71717a;
+  --card: #ffffff;
+  --border: #e4e4e7;
+  --input: #e4e4e7;
+  --primary: #18181b;
+  --primary-foreground: #ffffff;
+  --accent: #c2410c;
+  --accent-soft: #fff7ed;
+  --ring: #18181b;
+  --destructive: #dc2626;
+  --success: #15803d;
 
-  --sans: var(--font-sans), "Manrope", "Helvetica Neue", Arial, sans-serif;
-  --serif: var(--font-serif), "Instrument Serif", Georgia, "Times New Roman", serif;
+  /* Legacy aliases used by older rules. */
+  --bone: #fafafa;
+  --bone-deep: #f4f4f5;
+  --paper: #ffffff;
+  --ink: #09090b;
+  --ink-2: #18181b;
+  --ink-3: #27272a;
+  --muted-2: #a1a1aa;
+  --line: #e4e4e7;
+  --line-soft: #f4f4f5;
+  --clay: #c2410c;
+  --clay-deep: #9a3412;
+  --clay-soft: #ffedd5;
+  --olive: #15803d;
+  --olive-soft: #dcfce7;
+  --brass: #a16207;
+  --brass-soft: #fef9c3;
+  --sage: #15803d;
 
-  --r-sm: 10px;
-  --r-md: 18px;
-  --r-lg: 28px;
-  --r-xl: 40px;
+  --sans: var(--font-sans), "Geist", "Inter", "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --serif: var(--font-sans), "Geist", "Inter", system-ui, sans-serif;
 
-  --ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --r-sm: 6px;
+  --r-md: 10px;
+  --r-lg: 12px;
+  --r-xl: 16px;
+
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 * {
@@ -55,47 +69,21 @@ html {
 }
 
 body {
-  background: var(--bone);
-  color: var(--ink);
+  background: var(--background);
+  color: var(--foreground);
   font-family: var(--sans);
   font-size: 16px;
   line-height: 1.6;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
-  overflow-x: hidden;
-}
-
-/* A 3% paper grain. It is what stops a flat colour reading as a template. */
-body::after {
-  content: "";
-  position: fixed;
-  inset: 0;
-  z-index: 9999;
-  pointer-events: none;
-  opacity: 0.035;
-  mix-blend-mode: multiply;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
 h1,
 h2,
 h3,
 h4,
-p,
-figure,
-blockquote {
+p {
   margin: 0;
-}
-
-button,
-input,
-textarea {
-  font: inherit;
-  color: inherit;
-}
-
-button {
-  cursor: pointer;
 }
 
 a {
@@ -103,61 +91,18 @@ a {
   text-decoration: none;
 }
 
-img,
-svg {
-  display: block;
-  max-width: 100%;
+button,
+input,
+textarea {
+  font: inherit;
 }
 
 ::selection {
-  background: var(--clay);
-  color: var(--paper);
+  background: #18181b;
+  color: #ffffff;
 }
 
 :focus-visible {
-  outline: 2px solid var(--clay);
-  outline-offset: 3px;
-}
-
-.container {
-  width: min(1280px, 100% - 64px);
-  margin-inline: auto;
-}
-
-.eyebrow {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.22em;
-  text-transform: uppercase;
-  color: var(--muted);
-}
-
-.serif {
-  font-family: var(--serif);
-  font-weight: 400;
-  letter-spacing: -0.02em;
-}
-
-.serif em {
-  font-style: italic;
-  color: var(--clay);
-}
-
-@media (max-width: 720px) {
-  .container {
-    width: min(1280px, 100% - 40px);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
-  }
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }

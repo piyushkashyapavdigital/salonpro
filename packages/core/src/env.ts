@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,6 +54,25 @@ const NODE_ENV = str('NODE_ENV', 'development');
  */
 const ALLOW_DEV_OTP = bool('ALLOW_DEV_OTP', false);
 
+/**
+ * Session signing secret. In production a missing or placeholder secret must
+ * never be used: a known constant would let anyone forge session hashes and
+ * signed referral/review tokens. Instead of crashing a running deployment we
+ * generate a random per-process secret (sessions simply do not survive a
+ * restart) and say so loudly on the server log.
+ */
+const DEFAULT_SESSION_SECRET = 'dev-session-secret-change-me';
+const configuredSessionSecret = str('SESSION_SECRET', '');
+const SESSION_SECRET =
+  configuredSessionSecret && configuredSessionSecret !== DEFAULT_SESSION_SECRET
+    ? configuredSessionSecret
+    : NODE_ENV === 'production'
+      ? (() => {
+          console.warn('[salonpro] SESSION_SECRET is missing or weak; using a random per-process secret. Set SESSION_SECRET in production.');
+          return crypto.randomBytes(32).toString('hex');
+        })()
+      : DEFAULT_SESSION_SECRET;
+
 export const env = {
   nodeEnv: NODE_ENV,
   port: num('PORT', 4000),
@@ -67,7 +87,7 @@ export const env = {
   databaseUrl: str('DATABASE_URL', `pglite:file:${path.join(REPO_ROOT, 'data', 'pglite')}`),
 
   /** Session tokens are stored hashed. Rotate this to invalidate all sessions. */
-  sessionSecret: str('SESSION_SECRET', 'dev-session-secret-change-me'),
+  sessionSecret: SESSION_SECRET,
   sessionTtlDays: num('SESSION_TTL_DAYS', 30),
 
   /** OTP */
@@ -87,8 +107,12 @@ export const env = {
   razorpayKeyId: str('RAZORPAY_KEY_ID'),
   razorpayKeySecret: str('RAZORPAY_KEY_SECRET'),
   razorpayWebhookSecret: str('RAZORPAY_WEBHOOK_SECRET'),
-  /** Allows the built-in test checkout to post signed test payloads. */
-  allowPaymentSimulation: bool('ALLOW_PAYMENT_SIMULATION', true),
+  /**
+   * Allows the built-in test checkout to post signed test payloads. Off by
+   * default in production: simulated payments must be an explicit choice, never
+   * a way for any signed-in customer to mint wallet balance.
+   */
+  allowPaymentSimulation: bool('ALLOW_PAYMENT_SIMULATION', NODE_ENV !== 'production'),
 
   /** Notifications */
   whatsappToken: str('WHATSAPP_ACCESS_TOKEN'),

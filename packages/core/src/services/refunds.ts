@@ -35,12 +35,32 @@ export async function refundPayment(args: RefundArgs) {
         )
       : null;
 
+  /* A refund must point at a real payment owned by this customer. Without an
+   * order, only a completed appointment of that same customer can be refunded,
+   * and never for more than the appointment was worth. */
+  if (order && order.customerId !== args.customerId) {
+    throw badRequest('That payment does not belong to this customer.');
+  }
+  if (!order) {
+    if (!args.appointmentId) {
+      throw badRequest('Choose the payment or appointment to refund.');
+    }
+    const appt = await one<Record<string, any>>(
+      'SELECT * FROM appointments WHERE id = ? AND salonId = ? AND customerId = ?',
+      args.appointmentId,
+      args.salonId,
+      args.customerId,
+    );
+    if (!appt) throw badRequest('That appointment does not belong to this customer.');
+    if (appt.paidAmount <= 0) throw badRequest('That appointment has no paid amount to refund.');
+    if (args.amount > appt.paidAmount) {
+      throw conflict(`You can refund at most \u20b9${(appt.paidAmount / 100).toFixed(2)} on that appointment.`);
+    }
+  }
+
   const refundable = order ? order.amountPaid - (await refundedAmount(order.id)) : Number.MAX_SAFE_INTEGER;
   if (order && args.amount > refundable) {
     throw conflict(`You can refund at most \u20b9${(refundable / 100).toFixed(2)} on that payment.`);
-  }
-  if (!order && !args.toWallet) {
-    throw badRequest('Specify the payment to refund, or refund to the customer wallet.');
   }
 
   let providerRefundId: string | null = null;
@@ -81,7 +101,11 @@ export async function refundPayment(args: RefundArgs) {
     const now = new Date().toISOString();
     let walletTransactionId: string | null = null;
 
-    if (status === 'processed' && args.toWallet !== false) {
+    /* A live payment goes back to the source through Razorpay. Crediting the
+     * wallet as well would refund the same money twice. Only simulated orders
+     * (and order-less appointment refunds) move money to the wallet. */
+    const creditWallet = status === 'processed' && args.toWallet !== false && (!order || order.mode === 'simulated');
+    if (creditWallet) {
       const wallet = await getOrCreateWallet(args.salonId, args.customerId);
       const entry = await postEntry({
         walletId: wallet.id,

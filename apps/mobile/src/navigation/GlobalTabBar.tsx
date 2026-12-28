@@ -1,8 +1,8 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { createContext, useContext, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, font, motion, radius, shadow, space } from '../shared/theme';
+import { colors, font, radius, space } from '../shared/theme';
 
 export type GlobalTabItem = {
   name: string;
@@ -39,45 +39,17 @@ function TabButton({
   active: boolean;
   onPress: () => void;
 }) {
-  const lift = useRef(new Animated.Value(active ? 1 : 0)).current;
-  const press = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    Animated.spring(lift, {
-      toValue: active ? 1 : 0,
-      useNativeDriver: true,
-      ...motion.spring,
-    }).start();
-  }, [active, lift]);
-
   return (
     <Pressable
       onPress={onPress}
-      onPressIn={() => Animated.spring(press, { toValue: 0.94, useNativeDriver: true, ...motion.spring }).start()}
-      onPressOut={() => Animated.spring(press, { toValue: 1, useNativeDriver: true, ...motion.spring }).start()}
       accessibilityRole="tab"
       accessibilityState={{ selected: active }}
       accessibilityLabel={item.label}
       style={styles.item}
     >
-      <Animated.View
-        style={[
-          styles.iconWrap,
-          active && styles.iconWrapActive,
-          {
-            transform: [
-              { scale: press },
-              { translateY: lift.interpolate({ inputRange: [0, 1], outputRange: [0, -1] }) },
-            ],
-          },
-        ]}
-      >
-        <MaterialIcons
-          name={item.icon}
-          size={18}
-          color={active ? colors.paper : 'rgba(251,248,242,0.46)'}
-        />
-      </Animated.View>
+      <View style={[styles.iconWrap, active && styles.iconWrapActive]}>
+        <MaterialIcons name={item.icon} size={20} color={active ? colors.ink900 : colors.ink400} />
+      </View>
       <Text style={[styles.label, active && styles.labelActive]} numberOfLines={1}>
         {item.label}
       </Text>
@@ -86,9 +58,9 @@ function TabButton({
 }
 
 /**
- * The one bottom bar for every workspace screen: a floating ink capsule with a
- * vermilion seat for the current room. It lives in the stack's `layout` rather
- * than inside a tab navigator, so it survives pushed detail screens.
+ * The bottom bar for every workspace screen: a flat white surface with a
+ * hairline top border and a subtle tinted seat behind the active icon. It lives
+ * in the stack's `layout` so it survives pushed detail screens.
  */
 export function GlobalTabBar({
   items,
@@ -102,17 +74,15 @@ export function GlobalTabBar({
   const insets = useSafeAreaInsets();
 
   return (
-    <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, space(2.5)) }]}>
-      <View style={styles.capsule}>
-        {items.map((item) => (
-          <TabButton
-            key={item.name}
-            item={item}
-            active={item.name === active}
-            onPress={() => onSelect(item.name)}
-          />
-        ))}
-      </View>
+    <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, space(1.5)) }]}>
+      {items.map((item) => (
+        <TabButton
+          key={item.name}
+          item={item}
+          active={item.name === active}
+          onPress={() => onSelect(item.name)}
+        />
+      ))}
     </View>
   );
 }
@@ -139,8 +109,6 @@ export function WorkspaceShell({
 }) {
   const [tabActive, setTabActive] = useState(initialTab);
 
-  /* The nested tab navigator reports the tab it is on; a pushed detail screen
-   * keeps the tab it belongs to highlighted. */
   const route = state.routes[state.index ?? 0];
   const active = route?.name === 'Main' ? tabActive : detailTabs[route?.name] ?? tabActive;
   const resolved = items.some((item) => item.name === active) ? active : items[0]?.name ?? '';
@@ -166,19 +134,13 @@ const styles = StyleSheet.create({
   shell: { flex: 1, backgroundColor: colors.canvas },
   content: { flex: 1 },
   bar: {
-    backgroundColor: colors.canvas,
-    paddingTop: space(1.5),
-  },
-  capsule: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'stretch',
-    marginHorizontal: space(3.5),
-    paddingHorizontal: space(1.5),
-    paddingVertical: 5,
-    borderRadius: radius.pill,
-    backgroundColor: colors.ink900,
-    ...shadow.raised,
+    backgroundColor: colors.white,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.line,
+    paddingTop: space(1.5),
+    paddingHorizontal: space(1),
   },
   item: {
     flex: 1,
@@ -186,22 +148,21 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 2,
     paddingVertical: 2,
+    minHeight: 50,
   },
   iconWrap: {
-    width: 34,
+    width: 44,
     height: 28,
-    borderRadius: radius.pill,
+    borderRadius: radius.md,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconWrapActive: { backgroundColor: colors.clay },
+  iconWrapActive: { backgroundColor: colors.ink100 },
   label: {
-    fontSize: 7.5,
-    lineHeight: 10,
-    fontWeight: font.weight.bold,
-    letterSpacing: 0.9,
-    textTransform: 'uppercase',
-    color: 'rgba(251,248,242,0.48)',
+    fontSize: 11,
+    lineHeight: 14,
+    fontWeight: font.weight.medium,
+    color: colors.ink400,
   },
-  labelActive: { color: colors.paper },
+  labelActive: { color: colors.ink900, fontWeight: font.weight.semibold },
 });

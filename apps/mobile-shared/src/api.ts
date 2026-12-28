@@ -7,14 +7,18 @@
  *     server (a hosted URL, a laptop on the same Wi-Fi, a salon's own box).
  *   - A 401 clears the session and notifies the app through a listener instead
  *     of a window event; React Native has no `window`.
- *   - Requests to `http://` addresses fail on Android 9+ unless the app opts
- *     in, which `AndroidManifest.xml` does (see `usesCleartextTraffic`).
+ *   - Release builds require HTTPS. Cleartext HTTP is allowed only in a
+ *     development build (debug manifest), never in the shipped app.
+ *   - The session token is stored in secure storage (Android Keystore / iOS
+ *     Keychain) through `secureStore.ts`, never in plain AsyncStorage.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ApiErrorShape } from '../core';
 import { BUILD_API_BASE } from '../config';
+import { getSecureItem, migrateLegacyItem, setSecureItem } from './secureStore';
 
 const TOKEN_KEY = 'salonpro.token';
+const DEV_BUILD = typeof __DEV__ !== 'undefined' && __DEV__;
 const BASE_KEY = 'salonpro.apiBase';
 
 /* ------------------------------------------------------------------ */
@@ -53,6 +57,9 @@ export async function initApiBase(): Promise<void> {
 /** Store (or clear, with `null`) the phone's server address. */
 export async function setApiBase(base: string | null): Promise<void> {
   const clean = normalizeApiBase(base ?? '');
+  if (clean && !DEV_BUILD && !/^https:\/\//i.test(clean)) {
+    throw new Error('This build only connects over HTTPS. Use an https:// server address.');
+  }
   cachedBase = clean && clean !== BUILD_API_BASE ? clean : null;
   try {
     if (cachedBase) await AsyncStorage.setItem(BASE_KEY, cachedBase);
@@ -80,6 +87,9 @@ export interface ServerCheck {
 export async function checkApiBase(input: string): Promise<ServerCheck> {
   const base = normalizeApiBase(input);
   if (!base) return { ok: false, message: 'Enter your salon server address first.' };
+  if (!DEV_BUILD && !/^https:\/\//i.test(base)) {
+    return { ok: false, message: 'This build only connects over HTTPS. Use an https:// server address.' };
+  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
@@ -117,7 +127,7 @@ let cachedToken: string | null = null;
 
 export async function initToken(): Promise<string | null> {
   try {
-    cachedToken = await AsyncStorage.getItem(TOKEN_KEY);
+    cachedToken = await migrateLegacyItem(TOKEN_KEY);
   } catch {
     cachedToken = null;
   }
@@ -131,8 +141,7 @@ export function getToken(): string | null {
 export async function setToken(token: string | null): Promise<void> {
   cachedToken = token;
   try {
-    if (token) await AsyncStorage.setItem(TOKEN_KEY, token);
-    else await AsyncStorage.removeItem(TOKEN_KEY);
+    await setSecureItem(TOKEN_KEY, token);
   } catch {
     /* the session simply will not persist */
   }

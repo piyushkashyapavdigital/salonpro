@@ -91,6 +91,10 @@ class ApkUpdaterModule(private val reactContext: ReactApplicationContext) :
    */
   @ReactMethod
   fun downloadAndInstall(url: String, fileName: String, expectedSha256: String?, promise: Promise) {
+    if (expectedSha256.isNullOrBlank() || !EXPECTED_SHA256.matches(expectedSha256.trim().removePrefix("sha256:"))) {
+      promise.reject("checksum_missing", "This update has no valid SHA-256 checksum, so it was not downloaded.")
+      return
+    }
     worker.execute {
       try {
         val file = download(url, fileName, expectedSha256)
@@ -213,12 +217,13 @@ class ApkUpdaterModule(private val reactContext: ReactApplicationContext) :
 
   @Suppress("DEPRECATION")
   private fun verify(file: File, expectedSha256: String?) {
-    if (!expectedSha256.isNullOrBlank()) {
-      val expected = expectedSha256.removePrefix("sha256:").trim().lowercase()
-      val actual = sha256(file)
-      if (actual != expected) {
-        throw IOException("The update failed its checksum check. Please download it again.")
-      }
+    val expected = expectedSha256?.trim()?.removePrefix("sha256:")?.lowercase().orEmpty()
+    if (!EXPECTED_SHA256.matches(expected)) {
+      throw IOException("This update has no valid SHA-256 checksum. Please try again later.")
+    }
+    val actual = sha256(file)
+    if (actual != expected) {
+      throw IOException("The update failed its checksum check. Please download it again.")
     }
 
     val archive = reactContext.packageManager.getPackageArchiveInfo(file.absolutePath, 0)
@@ -234,6 +239,10 @@ class ApkUpdaterModule(private val reactContext: ReactApplicationContext) :
     if (incoming <= currentVersionCode().toLong()) {
       throw IOException("That build is not newer than the installed app.")
     }
+  }
+
+  companion object {
+    private val EXPECTED_SHA256 = Regex("^[a-f0-9]{64}$")
   }
 
   private fun sha256(file: File): String {

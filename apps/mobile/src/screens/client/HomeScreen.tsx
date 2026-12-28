@@ -65,7 +65,6 @@ export function HomeScreen() {
           </Text>
 
           <Pressable onPress={() => navigation.navigate('Wallet')} style={styles.walletCard}>
-            <View style={styles.walletRing} />
             <View style={styles.walletHead}>
               <Text style={styles.walletLabel}>WALLET BALANCE</Text>
               <View style={styles.recharge}>
@@ -273,18 +272,14 @@ const styles = StyleSheet.create({
   heroTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   heroKicker: { ...label('muted'), fontSize: 8, letterSpacing: 1.9 },
   hello: {
-    fontFamily: font.family.display,
-    fontSize: 40,
-    lineHeight: 42,
-    letterSpacing: -1,
+    fontSize: 28,
+    lineHeight: 34,
+    fontWeight: font.weight.bold,
+    letterSpacing: -0.5,
     color: colors.ink900,
     marginTop: space(5),
   },
-  helloName: {
-    fontFamily: Platform.select({ android: 'InstrumentSerifItalic', ios: 'Georgia', default: 'Georgia' }),
-    fontStyle: 'italic',
-    color: colors.clay,
-  },
+  helloName: { color: colors.ink900 },
   heroSub: { fontSize: font.size.sm, lineHeight: 19, color: colors.ink500, marginTop: space(2), maxWidth: 300 },
   bell: {
     width: 34,
@@ -301,27 +296,16 @@ const styles = StyleSheet.create({
     marginTop: space(5),
     backgroundColor: colors.ink900,
     borderRadius: radius.lg,
-    padding: space(4.5),
-    overflow: 'hidden',
-  },
-  walletRing: {
-    position: 'absolute',
-    top: -60,
-    right: -50,
-    width: 168,
-    height: 168,
-    borderRadius: 84,
-    borderWidth: 1,
-    borderColor: 'rgba(251,248,242,0.12)',
+    padding: space(4),
   },
   walletHead: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   walletLabel: { ...label('light'), fontSize: 8, letterSpacing: 1.9 },
   walletValue: {
-    fontFamily: font.family.display,
-    fontSize: 42,
-    lineHeight: 44,
-    letterSpacing: -1,
-    color: colors.paper,
+    fontSize: 32,
+    lineHeight: 38,
+    fontWeight: font.weight.bold,
+    letterSpacing: -0.6,
+    color: colors.white,
     marginTop: space(2),
   },
   walletSplit: { fontSize: 9.5, color: 'rgba(251,248,242,0.48)', marginTop: 2 },

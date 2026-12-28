@@ -217,9 +217,10 @@ export async function dispatch(input: DispatchInput): Promise<DispatchOutput> {
   /* Hardening + CORS (the rules the packaged apps and the PWA rely on). */
   const origin = firstHeader(headers, 'origin');
   const allowed = [env.webOrigin, `http://localhost:${env.port}`, `http://127.0.0.1:${env.port}`, ...APP_ORIGINS];
-  if (origin && (allowed.includes(origin) || env.nodeEnv !== 'production')) {
+  if (origin && allowed.includes(origin)) {
     res.setHeader('access-control-allow-origin', origin);
     res.setHeader('access-control-allow-credentials', 'true');
+    res.setHeader('vary', 'Origin');
   }
   res.setHeader('access-control-allow-headers', 'content-type, authorization, x-razorpay-signature');
   res.setHeader('access-control-allow-methods', 'GET,POST,PATCH,PUT,DELETE,OPTIONS');
@@ -289,9 +290,13 @@ export async function dispatch(input: DispatchInput): Promise<DispatchOutput> {
       res.status(err.status).json({ error: err.code, message: err.message, details: err.details });
     } else {
       const status = (err as { status?: number }).status ?? 500;
-      const message = (err as Error)?.message ?? 'Something went wrong.';
-      if (status >= 500) console.error(err);
-      res.status(status).json({ error: 'server_error', message });
+      if (status >= 500) {
+        /* Never echo internal messages or stack details to the caller. */
+        console.error(err);
+        res.status(500).json({ error: 'server_error', message: 'Something went wrong. Please try again.' });
+      } else {
+        res.status(status).json({ error: 'server_error', message: 'The request could not be completed.' });
+      }
     }
   }
 

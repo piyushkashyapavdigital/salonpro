@@ -157,6 +157,13 @@ export async function pickAvailableStaff(
   preferredStaffId?: string | null,
 ): Promise<string | null> {
   if (preferredStaffId) {
+    /* The preferred stylist must work in this branch and be active. */
+    const staff = await one<{ id: string }>(
+      "SELECT id FROM staff WHERE id = ? AND branchId = ? AND status = 'active'",
+      preferredStaffId,
+      branchId,
+    );
+    if (!staff) return null;
     return (await isFree(preferredStaffId, date, start, end)) ? preferredStaffId : null;
   }
   for (const staff of await staffForBranch(branchId)) {

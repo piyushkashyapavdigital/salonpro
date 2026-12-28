@@ -26,7 +26,12 @@ export function keyId(): string {
 }
 
 function keySecret(): string {
-  return env.razorpayKeySecret || DEV_SECRET;
+  if (env.razorpayKeySecret) return env.razorpayKeySecret;
+  if (env.nodeEnv === 'production') {
+    /* Never sign or verify with a public constant in production. */
+    throw new Error('Razorpay keys are not configured.');
+  }
+  return DEV_SECRET;
 }
 
 export const PAYMENT_MODE: PaymentOrder['mode'] = integrations.razorpayLive ? 'live' : 'simulated';
@@ -47,6 +52,9 @@ export function verifyCheckoutSignature(orderId: string, paymentId: string, sign
 }
 
 export function verifyWebhookSignature(rawBody: string, signature: string): boolean {
+  /* Production refuses the public development fallback: an unset webhook
+   * secret means no webhook can be trusted, not that anyone may sign one. */
+  if (!env.razorpayWebhookSecret && env.nodeEnv === 'production') return false;
   const secret = env.razorpayWebhookSecret || DEV_SECRET;
   const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
   const a = Buffer.from(expected);
@@ -71,10 +79,15 @@ interface CreateOrderArgs {
 
 export function createOrder(args: CreateOrderArgs) {
   return tx(async () => {
-    if (args.idempotencyKey) {
+    /* Idempotency keys are scoped to the caller, so one customer's key can
+     * never replay or expose another customer's order. */
+    const scopedKey = args.idempotencyKey
+      ? `${args.salonId}:${args.customerId}:${args.idempotencyKey}`
+      : null;
+    if (scopedKey) {
       const existing = await one<DbRow>(
         'SELECT * FROM payment_orders WHERE idempotencyKey = ?',
-        args.idempotencyKey,
+        scopedKey,
       );
       if (existing) return existing;
     }
@@ -101,7 +114,7 @@ export function createOrder(args: CreateOrderArgs) {
       args.referenceId ?? null,
       args.receipt ?? null,
       args.notes ? JSON.stringify(args.notes) : null,
-      args.idempotencyKey ?? `order_${id}`,
+      scopedKey ?? `order_${id}`,
       new Date().toISOString(),
     );
     return (await one<DbRow>('SELECT * FROM payment_orders WHERE id = ?', id))!;

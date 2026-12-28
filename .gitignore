@@ -24,6 +24,8 @@ data/screens.db/
 keystore.properties
 
 # --- environment ------------------------------------------------------------
+.env
+.env.*
 !.env.example
 # Values to paste into Vercel (see DEPLOY.md) — generated locally, never committed
 deploy-secrets.local.txt

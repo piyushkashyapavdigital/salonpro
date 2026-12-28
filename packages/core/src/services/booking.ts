@@ -147,9 +147,12 @@ export function createBooking(args: CreateBookingArgs): Promise<{ appointment: A
       (await one<{ settings: string }>('SELECT settings FROM salons WHERE id = ?', args.salonId))?.settings,
     );
 
-    /* Idempotent replay: identical key returns the same appointment. */
-    if (args.idempotencyKey) {
-      const existing = await one<DbRow>('SELECT * FROM appointments WHERE idempotencyKey = ?', args.idempotencyKey);
+    /* Idempotent replay: identical key returns the same appointment. Keys are
+     * scoped to the customer so one caller's key can never read or replay
+     * another customer's booking. */
+    const idempotencyKey = args.idempotencyKey ? `${args.customerId}:${args.idempotencyKey}` : null;
+    if (idempotencyKey) {
+      const existing = await one<DbRow>('SELECT * FROM appointments WHERE idempotencyKey = ?', idempotencyKey);
       if (existing) {
         return { appointment: await hydrateAppointment(existing), walletDebit: existing.paidAmount };
       }
@@ -217,7 +220,7 @@ export function createBooking(args: CreateBookingArgs): Promise<{ appointment: A
       null,
       args.notes ?? null,
       args.auth.id,
-      args.idempotencyKey ?? null,
+      idempotencyKey,
       now,
       now,
     );
@@ -388,7 +391,9 @@ export function changeStatus(args: StatusChangeArgs): Promise<Appointment> {
       } else if (due > 0 && (method === 'cash' || method === 'pay_at_salon')) {
         cashAmount = due;
       } else if (due > 0) {
-        onlineAmount = due;
+        /* "Online" money is only real once the payment provider has verified
+         * it. Staff cannot mark an unpaid balance as online at the counter. */
+        throw badRequest('An online balance must be paid through the payment checkout before completion. Collect it as cash or wallet instead.');
       }
 
       const paidAmount = appt.totalAmount;
@@ -447,7 +452,7 @@ export function changeStatus(args: StatusChangeArgs): Promise<Appointment> {
           1,
           appt.totalAmount,
           JSON.stringify([...preferred]),
-          1,
+          0,
           now,
         );
       }

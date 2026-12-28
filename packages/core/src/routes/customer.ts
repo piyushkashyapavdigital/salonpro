@@ -525,6 +525,12 @@ customerRouter.post(
   requireAuth,
   handler(async (req, res) => {
     const body = z.object({ endpoint: z.string().url(), keys: z.record(z.string()) }).parse(req.body);
+    /* A browser endpoint already registered to another account cannot be
+     * rebound by whoever knows the URL. */
+    const owned = await one<{ customerId: string }>('SELECT customerId FROM push_subscriptions WHERE endpoint = ?', body.endpoint);
+    if (owned && owned.customerId !== customerId(req)) {
+      throw conflict('That notification endpoint belongs to another account.');
+    }
     await run(
       'INSERT INTO push_subscriptions (id, customerId, endpoint, keysJson, createdAt) VALUES (?,?,?,?,?) ON CONFLICT(endpoint) DO UPDATE SET keysJson = excluded.keysJson',
       crypto.randomUUID(),
@@ -569,7 +575,6 @@ customerRouter.post(
   requireAuth,
   handler(async (req, res) => {
     const body = z.object({ confirm: z.literal('DELETE') }).parse(req.body);
-    void body;
     const cid = customerId(req);
     await tx(async () => {
       await run(

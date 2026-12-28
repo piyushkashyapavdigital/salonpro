@@ -18,12 +18,17 @@ export async function SCOPED(req: Request): Promise<{ salonId: string; branchIds
 
   if (auth.role === 'super_admin' && requestedSalon) {
     salonId = requestedSalon;
-  } else if (auth.salonId) {
-    salonId = auth.salonId;
-  } else {
+  } else if (auth.role === 'super_admin' && !auth.salonId) {
+    /* Platform admins may use the first salon as a convenience; every other
+     * account must carry its own salon. Never fall back to "the first salon"
+     * for a tenant user — that would silently widen their scope. */
     const salon = await one<{ id: string }>('SELECT id FROM salons LIMIT 1');
     if (!salon) throw notFound('No salon is configured yet.');
     salonId = salon.id;
+  } else if (auth.salonId) {
+    salonId = auth.salonId;
+  } else {
+    throw forbidden('Your account is not linked to a salon.');
   }
 
   let branchIds = auth.branchIds;

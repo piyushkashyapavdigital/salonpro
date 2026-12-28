@@ -46,6 +46,16 @@ import { colors, font, motion, radius, shadow, space } from './theme';
 const REPO = 'piyushkashyapavdigital/salonpro';
 const RELEASES_URL = `https://api.github.com/repos/${REPO}/releases?per_page=10`;
 
+/**
+ * An update is only ever installed when the release asset carries a valid
+ * SHA-256 digest. Missing or malformed digests fail closed.
+ */
+export function validSha256(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const hex = raw.trim().replace(/^sha256:/i, '').toLowerCase();
+  return /^[a-f0-9]{64}$/.test(hex) ? `sha256:${hex}` : null;
+}
+
 /** How long an automatic check stays quiet before it may run again. */
 const AUTO_CHECK_INTERVAL_MS = 10 * 60 * 1000;
 
@@ -54,7 +64,7 @@ type ApkUpdaterNative = {
   getVersionName(): Promise<string>;
   canInstallPackages(): Promise<boolean>;
   openInstallPermissionSettings(): Promise<boolean>;
-  downloadAndInstall(url: string, fileName: string, expectedSha256: string | null): Promise<string>;
+  downloadAndInstall(url: string, fileName: string, expectedSha256: string): Promise<string>;
 };
 
 const native: ApkUpdaterNative | undefined = NativeModules.ApkUpdater;
@@ -64,7 +74,8 @@ export type UpdateInfo = {
   assetName: string;
   downloadUrl: string;
   size: number;
-  digest: string | null;
+  /** Required SHA-256 digest from the release asset (`sha256:<hex>` or `<hex>`). */
+  digest: string;
   notes: string;
   releaseUrl: string;
 };
@@ -116,6 +127,7 @@ type GithubAsset = {
   size?: number;
   browser_download_url: string;
   digest?: string | null;
+
 };
 
 type GithubRelease = {
@@ -163,19 +175,24 @@ async function fetchLatest(): Promise<UpdateInfo | null> {
   for (const release of releases) {
     const asset = (release.assets ?? []).find(
       (candidate) =>
-        candidate.name.startsWith(prefix) && candidate.name.toLowerCase().endsWith('.apk'),
+        candidate.name.startsWith(prefix) &&
+        candidate.name.toLowerCase().endsWith('.apk') &&
+        validSha256(candidate.digest) !== null,
     );
     if (!asset) continue;
 
     const version = asset.name.slice(prefix.length, -4);
     if (!/^\d+\.\d+\.\d+$/.test(version)) continue;
 
+    const digest = validSha256(asset.digest);
+    if (!digest) continue;
+
     return {
       version,
       assetName: asset.name,
       downloadUrl: asset.browser_download_url,
       size: asset.size ?? 0,
-      digest: asset.digest ?? null,
+      digest,
       notes: (release.body ?? '').trim(),
       releaseUrl: release.html_url ?? '',
     };
@@ -395,13 +412,25 @@ export function UpdateProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
+    const digest = validSha256(target.digest);
+    if (!digest) {
+      setDialog({
+        tone: 'error',
+        kicker: 'UPDATE BLOCKED',
+        title: 'Update blocked',
+        message: 'This release does not publish a valid SHA-256 checksum, so it was not downloaded. Ask the publisher to attach a checksum.',
+        primary: { label: 'Close' },
+      });
+      return;
+    }
+
     setUpdate(target);
     setDialog(null);
     setProgress({ percent: 0, received: 0, total: target.size });
     setDownloading(true);
     try {
       // The promise resolves once Android's installer is on screen.
-      await native.downloadAndInstall(target.downloadUrl, target.assetName, target.digest);
+      await native.downloadAndInstall(target.downloadUrl, target.assetName, digest);
     } catch (error) {
       setDialog({
         tone: 'error',

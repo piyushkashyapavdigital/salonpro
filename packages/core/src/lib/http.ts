@@ -35,6 +35,12 @@ export function handler(fn: Handler) {
 
 export function clientIp(req: Request): string {
   const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.length) return fwd.split(',')[0]!.trim();
+  if (typeof fwd === 'string' && fwd.length) {
+    const parts = fwd.split(',').map((p) => p.trim()).filter(Boolean);
+    /* Behind a proxy the chain is "client, proxy1, proxy2" and the last hop is
+     * the one the edge appended. In production trust that hop, not a value the
+     * caller can prepend. Local development keeps the first entry. */
+    if (parts.length) return process.env.NODE_ENV === 'production' ? parts[parts.length - 1]! : parts[0]!;
+  }
   return req.socket?.remoteAddress ?? 'unknown';
 }
