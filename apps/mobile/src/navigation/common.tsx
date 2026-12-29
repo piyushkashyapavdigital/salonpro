@@ -6,7 +6,7 @@ import { colors, font, radius, shadow, space } from '../shared/theme';
 export function TabIcon({ name, focused }: { name: string; focused: boolean }) {
   return (
     <View style={[styles.tabIcon, focused && styles.tabIconActive]}>
-      <MaterialIcons name={name} size={20} color={focused ? colors.ink900 : colors.ink400} />
+      <MaterialIcons name={name} size={20} color={focused ? colors.brand500 : colors.ink400} />
     </View>
   );
 }
@@ -68,7 +68,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  tabIconActive: { backgroundColor: colors.ink100 },
+  tabIconActive: { backgroundColor: colors.brand100 },
   back: { flexDirection: 'row', alignItems: 'center', gap: space(1), paddingVertical: space(2) },
   backLabel: { color: colors.ink800, fontWeight: font.weight.semibold, fontSize: font.size.sm },
   head: {

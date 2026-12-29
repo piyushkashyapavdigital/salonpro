@@ -165,25 +165,6 @@ export function PlatformSalonDetailScreen() {
             <Text style={[styles.muted, { padding: space(4) }]}>No branches.</Text>
           )}
         </Card>
-
-        <SectionTitle title="Recent activity" />
-        <Card padded={false}>
-          {detail.data?.recentAudit.length ? (
-            detail.data.recentAudit.map((entry) => (
-              <View key={entry.id} style={styles.auditRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.auditAction}>{entry.action}</Text>
-                  <Text style={styles.auditMeta}>
-                    {entry.actorName ?? 'System'} · {entry.entityType} · {relativeTime(entry.timestamp)}
-                  </Text>
-                </View>
-                <Text style={styles.auditTime}>{formatDateTime(entry.timestamp)}</Text>
-              </View>
-            ))
-          ) : (
-            <Text style={[styles.muted, { padding: space(4) }]}>No activity recorded.</Text>
-          )}
-        </Card>
       </View>
     </Screen>
   );
@@ -207,15 +188,4 @@ const styles = StyleSheet.create({
   },
   branchName: { fontSize: font.size.sm, fontWeight: font.weight.semibold, color: colors.ink800 },
   branchMeta: { fontSize: font.size.xs, color: colors.ink400, marginTop: 2 },
-  auditRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space(3),
-    padding: space(4),
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.ink100,
-  },
-  auditAction: { fontSize: font.size.sm, fontWeight: font.weight.semibold, color: colors.ink800 },
-  auditMeta: { fontSize: font.size.xs, color: colors.ink400, marginTop: 2 },
-  auditTime: { fontSize: font.size.xs, color: colors.ink300, maxWidth: 90, textAlign: 'right' },
 });

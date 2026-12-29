@@ -14,16 +14,16 @@
 import React, { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { BUILD_API_BASE, SERVER_PRESETS } from '../config';
-import { checkApiBase, getApiBase, normalizeApiBase, setApiBase } from './api';
+import { checkApiBase, getApiBase, isLocalMode, normalizeApiBase, setApiBase } from './api';
 import { Banner, Button, Card, Chip, Field } from './components';
 import { colors, font, space } from './theme';
 
 export function CurrentServerLine() {
   return (
     <View style={styles.line}>
-      <Text style={styles.lineLabel}>Server</Text>
+      <Text style={styles.lineLabel}>Data</Text>
       <Text style={styles.lineValue} numberOfLines={1}>
-        {getApiBase() || '(not set)'}
+        {isLocalMode() ? 'On this phone (offline)' : getApiBase()}
       </Text>
     </View>
   );
@@ -56,17 +56,17 @@ export function ServerCard({ onSaved }: { onSaved?: () => void }) {
   const reset = async () => {
     await setApiBase(null);
     setValue('');
-    setState({ tone: 'info', message: `Back to the address this app was built with: ${BUILD_API_BASE}` });
+    setState({ tone: 'info', message: 'Back to offline mode. All data stays on this phone.' });
     onSaved?.();
   };
 
   return (
     <Card>
-      <Text style={styles.title}>Salon server address</Text>
+      <Text style={styles.title}>Salon server address (optional)</Text>
       <Text style={styles.help}>
-        This app is not tied to one server. Point it at the salon you are visiting — a hosted address like
-        https://salon.example.com, or the address shown on the salon's own computer (for example 192.168.1.34:4000)
-        while the phone is on the same Wi-Fi.
+        The app works offline by default: all data stays on this phone. To use a salon server instead, enter its address —
+        the address shown on the salon's computer (for example 192.168.1.34:4000) while the phone is on the same Wi-Fi, or
+        a hosted address like https://salon.example.com.
       </Text>
 
       {SERVER_PRESETS.length > 0 ? (
@@ -90,7 +90,7 @@ export function ServerCard({ onSaved }: { onSaved?: () => void }) {
 
       <View style={styles.actions}>
         <Button label={busy ? 'Checking…' : 'Test & save'} onPress={() => void save(value)} loading={busy} style={styles.action} />
-        <Button label="Use build default" variant="secondary" onPress={() => void reset()} style={styles.action} />
+        <Button label="Use offline mode" variant="secondary" onPress={() => void reset()} style={styles.action} />
       </View>
 
       {state ? <Banner tone={state.tone} message={state.message} /> : null}
@@ -110,6 +110,6 @@ const styles = StyleSheet.create({
   action: { flex: 1 },
   footnote: { fontSize: font.size.xs, color: colors.ink400, marginTop: space(3) },
   line: { flexDirection: 'row', alignItems: 'center', gap: space(2) },
-  lineLabel: { fontSize: font.size.xs, color: '#EADCF6', textTransform: 'uppercase', letterSpacing: 0.4 },
-  lineValue: { fontSize: font.size.xs, color: colors.white, fontWeight: font.weight.semibold, flexShrink: 1 },
+  lineLabel: { fontSize: font.size.xs, color: colors.ink500, textTransform: 'uppercase', letterSpacing: 0.4 },
+  lineValue: { fontSize: font.size.sm, color: colors.ink900, fontWeight: font.weight.semibold, flexShrink: 1 },
 });

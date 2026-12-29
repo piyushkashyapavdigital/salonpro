@@ -43,8 +43,17 @@ export type VendorTabParamList = {
   More: undefined;
 };
 
+export type AddSalonParams = { ownerName?: string; ownerPhone?: string } | undefined;
+
+export type AuthStackParamList = {
+  SignIn: undefined;
+  AddSalon: AddSalonParams;
+  ServerSettings: undefined;
+};
+
 export type VendorStackParamList = {
   Main: { screen?: keyof VendorTabParamList } | undefined;
+  AddSalon: AddSalonParams;
   AppointmentDetail: { id: string };
   CustomerDetail: { id: string };
   WalkIn: { customerId?: string; customerName?: string; customerPhone?: string } | undefined;
@@ -66,7 +75,6 @@ export type PlatformTabParamList = {
   Overview: undefined;
   Salons: undefined;
   Vendors: undefined;
-  Audit: undefined;
   Account: undefined;
 };
 

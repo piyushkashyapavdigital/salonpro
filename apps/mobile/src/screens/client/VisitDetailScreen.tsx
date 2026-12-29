@@ -11,7 +11,7 @@ import { Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-na
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
-import { getApiBase } from '../../shared/api';
+import { getApiBase, isLocalMode } from '../../shared/api';
 import { catalog, customer } from '../../shared/endpoints';
 import { errorMessage, useAsync } from '../../shared/hooks';
 import { AppSheet, Badge, Banner, Button, Card, Chip, Empty, Loading, Row, SectionTitle, type SheetRequest } from '../../shared/components';
@@ -97,7 +97,24 @@ export function VisitDetailScreen() {
         showNotice('You already reviewed this visit. Thank you for the feedback.');
         return;
       }
-      if (!link.path) throw new Error('The review link could not be created.');
+      if (isLocalMode() || !link.path) {
+        // Offline mode: save the review on this phone, no web page needed.
+        setSheet({
+          title: 'How was your visit?',
+          message: 'Tap “5 stars” to save your review for the salon on this phone.',
+          cancelLabel: 'Cancel',
+          confirmLabel: '5 stars',
+          onConfirm: async () => {
+            try {
+              await customer.submitReview({ appointmentId: appointment.id, rating: 5, message: 'Loved it!' });
+              setMessage('Thank you! Your review is saved.');
+            } catch (err) {
+              setError(errorMessage(err));
+            }
+          },
+        });
+        return;
+      }
       const url = `${getApiBase().replace(/\/+$/, '')}${link.path}`;
       await Linking.openURL(url);
     } catch (err) {

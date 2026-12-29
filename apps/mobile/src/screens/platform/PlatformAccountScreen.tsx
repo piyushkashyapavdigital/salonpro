@@ -8,6 +8,7 @@ import { useAppUpdate } from '../../shared/updates';
 import { Avatar, Button, Card, GradientHeader, Row, Screen, SectionTitle } from '../../shared/components';
 import { colors, font, radius, space } from '../../shared/theme';
 import { APP_NAME, APP_VERSION } from '../../config';
+import { GuideModeCard } from '../../guide/GuideMode';
 
 export function PlatformAccountScreen() {
   const navigation = useNavigation<any>();
@@ -31,12 +32,15 @@ export function PlatformAccountScreen() {
           <Row label="Workspace" value={user?.workspace ?? 'platform'} />
         </Card>
 
+        <SectionTitle title="Guide" />
+        <GuideModeCard />
+
         <SectionTitle title="This device" />
         <Card padded={false}>
           <MenuRow
             icon="dns"
             label="Server address"
-            hint={getApiBase()}
+            hint={getApiBase() || 'On this phone (offline)'}
             onPress={() => navigation.navigate('ServerSettings')}
           />
           <MenuRow
@@ -54,8 +58,8 @@ export function PlatformAccountScreen() {
         </Card>
 
         <Text style={styles.footnote}>
-          The platform console reads across every salon on this server. Salon data is never inferred from the device; the
-          API resolves the platform role from the signed-in session on every request.
+          The platform console shows every salon saved on this phone. With a server address set, it shows every salon on
+          that server instead.
         </Text>
       </View>
     </Screen>

@@ -70,8 +70,7 @@ export function Screen({
 }
 
 /**
- * Page header. A flat dark title block: brand mark, title, optional subtitle
- * and an action slot. No ornaments.
+ * Page header. A clean, light large-title block (iOS style).
  */
 export function GradientHeader({
   title,
@@ -99,15 +98,15 @@ export function GradientHeader({
   );
 }
 
-/** The SalonPro monogram: a rounded ink tile with a white S. */
+/** The SalonPro monogram: a rounded blue tile with a white S. */
 export function BrandMark({ size = 52 }: { size?: number }) {
   return (
     <View
       style={{
         width: size,
         height: size,
-        borderRadius: size * 0.24,
-        backgroundColor: colors.ink900,
+        borderRadius: size * 0.28,
+        backgroundColor: colors.brand500,
         alignItems: 'center',
         justifyContent: 'center',
       }}
@@ -237,12 +236,12 @@ export function Button({
   size?: 'sm' | 'md' | 'lg';
 }) {
   const inactive = disabled || loading;
-  const height = size === 'sm' ? 36 : size === 'lg' ? 50 : 44;
+  const height = size === 'sm' ? 36 : size === 'lg' ? 52 : 46;
   const lightText = variant === 'primary' || variant === 'danger' || variant === 'success';
-  const textColor = lightText ? colors.white : colors.ink900;
+  const textColor = lightText ? colors.white : variant === 'ghost' ? colors.brand500 : colors.ink900;
 
   const tone: Record<ButtonVariant, ViewStyle> = {
-    primary: { backgroundColor: colors.ink900, borderColor: colors.ink900 },
+    primary: { backgroundColor: colors.brand500, borderColor: colors.brand500 },
     secondary: { backgroundColor: colors.white, borderColor: colors.line },
     ghost: { backgroundColor: 'transparent', borderColor: 'transparent' },
     danger: { backgroundColor: colors.rose, borderColor: colors.rose },
@@ -579,31 +578,29 @@ const styles = StyleSheet.create({
   header: {
     paddingHorizontal: space(4),
     paddingTop: space(3),
-    paddingBottom: space(4),
-    borderRadius: radius.lg,
-    backgroundColor: colors.ink900,
+    paddingBottom: space(2),
+    backgroundColor: 'transparent',
   },
-  headerTop: { flexDirection: 'row', alignItems: 'flex-start', gap: space(3) },
+  headerTop: { flexDirection: 'row', alignItems: 'center', gap: space(3) },
   headerTitle: {
     fontFamily: font.family.display,
-    color: colors.white,
+    color: colors.ink900,
     fontSize: font.size.xxl,
     fontWeight: font.weight.bold,
-    letterSpacing: -0.5,
-    lineHeight: Math.round(font.size.xxl * 1.2),
+    letterSpacing: -0.6,
+    lineHeight: Math.round(font.size.xxl * 1.18),
   },
   headerSubtitle: {
-    color: 'rgba(255,255,255,0.64)',
+    color: colors.ink500,
     fontSize: font.size.sm,
-    marginTop: space(1),
+    marginTop: 2,
     lineHeight: 18,
   },
 
   card: {
     backgroundColor: colors.paper,
     borderRadius: radius.lg,
-    borderWidth: 1,
-    borderColor: colors.line,
+    ...shadow.card,
   },
   cardPad: { padding: space(4) },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
@@ -632,9 +629,9 @@ const styles = StyleSheet.create({
     color: colors.ink900,
   },
   sectionAction: {
-    fontSize: font.size.sm,
+    fontSize: font.size.md,
     fontWeight: font.weight.medium,
-    color: colors.ink500,
+    color: colors.brand500,
   },
 
   marquee: {
@@ -653,7 +650,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space(4),
     borderWidth: 1,
   },
-  buttonLabel: { fontWeight: font.weight.semibold },
+  buttonLabel: { fontWeight: font.weight.semibold, letterSpacing: 0.1 },
 
   field: { gap: space(1.5) },
   fieldLabel: { fontSize: font.size.sm, fontWeight: font.weight.medium, color: colors.ink800 },
@@ -667,7 +664,7 @@ const styles = StyleSheet.create({
     fontSize: font.size.md,
     color: colors.ink900,
   },
-  inputFocused: { borderColor: colors.ink900 },
+  inputFocused: { borderColor: colors.brand500, borderWidth: 1.5 },
   inputError: { borderColor: colors.rose },
   fieldHint: { fontSize: font.size.xs, color: colors.ink500, lineHeight: 16 },
   fieldError: { fontSize: font.size.xs, color: colors.rose, lineHeight: 16 },
@@ -682,7 +679,7 @@ const styles = StyleSheet.create({
     minHeight: 34,
     justifyContent: 'center',
   },
-  chipActive: { backgroundColor: colors.ink900, borderColor: colors.ink900 },
+  chipActive: { backgroundColor: colors.brand500, borderColor: colors.brand500 },
   chipText: { fontSize: font.size.sm, color: colors.ink700, fontWeight: font.weight.medium },
   chipTextActive: { color: colors.white },
 
@@ -715,7 +712,7 @@ const styles = StyleSheet.create({
 
   sheetBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(9,9,11,0.5)',
+    backgroundColor: 'rgba(0,0,0,0.4)',
     alignItems: 'center',
     justifyContent: 'center',
     padding: space(5),

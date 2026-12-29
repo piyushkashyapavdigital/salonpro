@@ -14,6 +14,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../../shared/auth';
 import { admin, health } from '../../shared/endpoints';
+import { isLocalMode } from '../../shared/api';
 import { useAsync } from '../../shared/hooks';
 import { Badge, Banner, BarChart, Button, Card, Empty, Loading, Row, SectionTitle, StatTile } from '../../shared/components';
 import { colors, font, gradients, label, radius, space, statusColors, STATUS_LABEL } from '../../shared/theme';
@@ -77,7 +78,7 @@ export function OverviewScreen() {
         <View style={styles.body}>
           {overview.error ? <Banner tone="error" message={overview.error} action="Try again" onAction={overview.reload} /> : null}
 
-          {integrations.data ? (
+          {!isLocalMode() && integrations.data ? (
             <Banner
               tone={integrations.data.razorpayLive && integrations.data.otpDelivery ? 'success' : 'warning'}
               title="Connections"
@@ -201,8 +202,9 @@ export function OverviewScreen() {
           </Card>
 
           <Text style={styles.footnote}>
-            Figures are computed by the server from completed service records and verified payments — nothing is estimated on
-            the phone.
+            {isLocalMode()
+              ? 'Figures come from the visits and payments saved on this phone. No real money is charged, and no message is sent.'
+              : 'Figures are computed by the server from completed service records and verified payments — nothing is estimated on the phone.'}
           </Text>
         </View>
       </ScrollView>

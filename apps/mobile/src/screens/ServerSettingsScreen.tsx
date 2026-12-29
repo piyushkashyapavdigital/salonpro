@@ -3,14 +3,16 @@
  * screen) and afterwards from Profile, because "the app cannot reach the salon"
  * is the one problem a customer can actually fix themselves.
  */
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { Card, Screen } from '../shared/components';
 import { ServerCard, CurrentServerLine } from '../shared/ServerCard';
 import { colors, font, space } from '../shared/theme';
+import { isLocalMode } from '../shared/api';
 
 export function ServerSettingsScreen({ navigation }: { navigation: { goBack: () => void } }) {
+  const [, setTick] = useState(0);
   return (
     <Screen
       header={
@@ -18,23 +20,26 @@ export function ServerSettingsScreen({ navigation }: { navigation: { goBack: () 
           <Pressable onPress={() => navigation.goBack()} hitSlop={12}>
             <MaterialIcons name="arrow-back" size={22} color={colors.ink800} />
           </Pressable>
-          <Text style={styles.title}>Server address</Text>
+          <Text style={styles.title}>Server address (optional)</Text>
         </View>
       }
     >
       <Card>
         <CurrentServerLine />
       </Card>
-      <ServerCard />
+      <ServerCard onSaved={() => setTick((value) => value + 1)} />
       <Card>
-        <Text style={styles.heading}>How the apps find the API</Text>
+        <Text style={styles.heading}>{isLocalMode() ? 'Working offline on this phone' : 'Using a salon server'}</Text>
         <Text style={styles.body}>
-          A hosted SalonPro answers on a normal web address (https://…). A salon running the server on its own computer
-          answers on the local address printed by `bash scripts/serve.sh` — for example http://192.168.1.34:4000 — and
-          the phone must be on the same Wi-Fi.
+          By default the app needs no server: salons, bookings, wallets and payments are saved on this phone. Leave the address
+          empty to stay offline.
         </Text>
         <Text style={styles.body}>
-          Changing the address signs nobody in or out, and it only affects this phone.
+          If you have a SalonPro server running on the salon's own computer, enter the address it shows (for example
+          192.168.1.34:4000) while the phone is on the same Wi-Fi. A hosted server uses an https:// address.
+        </Text>
+        <Text style={styles.body}>
+          Changing the address only affects this phone.
         </Text>
       </Card>
     </Screen>

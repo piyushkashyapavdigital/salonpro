@@ -15,6 +15,7 @@ import { admin } from '../../shared/endpoints';
 import { errorMessage, useAsync } from '../../shared/hooks';
 import { Badge, Banner, Button, Card, Chip, Empty, Field, Loading, Row, SectionTitle, StatTile } from '../../shared/components';
 import { colors, font, radius, shadow, space, statusColors, STATUS_LABEL } from '../../shared/theme';
+import { isLocalMode } from '../../shared/api';
 import { formatDateTime, formatMoney, formatMoneyShort } from '../../core';
 
 export function MoneyScreen() {
@@ -40,7 +41,7 @@ export function MoneyScreen() {
       return;
     }
     if (reason.trim().length < 6) {
-      setError('Write a reason (at least 6 characters) — it is recorded in the audit log.');
+      setError('Write a reason (at least 6 characters).');
       return;
     }
     setBusy(true);
@@ -75,9 +76,11 @@ export function MoneyScreen() {
       <View style={styles.head}>
         <Text style={styles.title}>Money</Text>
         <Text style={styles.sub}>
-          {payments.data?.mode === 'simulated'
-            ? 'Payments run in simulated mode on this server — no real money moves.'
-            : `Payment mode: ${payments.data?.mode ?? '…'}`}
+          {isLocalMode()
+            ? 'Payments are recorded on this phone. No real money moves.'
+            : payments.data?.mode === 'simulated'
+              ? 'Payments run in simulated mode on this server — no real money moves.'
+              : `Payment mode: ${payments.data?.mode ?? '…'}`}
         </Text>
         <View style={styles.tabs}>
           <Chip label="Payments" active={tab === 'payments'} onPress={() => setTab('payments')} />

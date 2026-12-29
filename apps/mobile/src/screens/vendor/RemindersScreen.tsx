@@ -15,6 +15,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../../shared/auth';
 import { admin, health } from '../../shared/endpoints';
+import { isLocalMode } from '../../shared/api';
 import { errorMessage, useAsync } from '../../shared/hooks';
 import { Badge, Banner, Button, Card, Chip, Empty, Field, Loading, Row, SectionTitle, StatTile } from '../../shared/components';
 import { colors, font, space, statusColors, STATUS_LABEL } from '../../shared/theme';
@@ -108,7 +109,9 @@ export function RemindersScreen() {
   const runNow = () => {
     Alert.alert(
       'Queue reminders now?',
-      integrations.data?.otpDelivery || integrations.data?.whatsapp || integrations.data?.push
+      isLocalMode()
+        ? 'On this phone no message leaves the device. Reminders are checked and recorded locally, nothing is sent.'
+        : integrations.data?.otpDelivery || integrations.data?.whatsapp || integrations.data?.push
         ? 'The salon’s scheduler normally runs this every few minutes. Running it now is safe — the same checks apply.'
         : 'No messaging provider is connected, so the messages will be queued and end up pending or failed. Nothing will be delivered, and the app will say so.',
       [
@@ -157,7 +160,7 @@ export function RemindersScreen() {
         {message ? <Banner tone="info" message={message} /> : null}
         {reminders.error ? <Banner tone="error" message={reminders.error} action="Try again" onAction={reminders.reload} /> : null}
 
-        {integrations.data ? (
+        {!isLocalMode() && integrations.data ? (
           <Banner
             tone={integrations.data.otpDelivery || integrations.data.whatsapp ? 'success' : 'warning'}
             title="Delivery"

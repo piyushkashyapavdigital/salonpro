@@ -11,6 +11,7 @@ import { useNavigation } from '@react-navigation/native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAuth } from '../../shared/auth';
 import { health, customer } from '../../shared/endpoints';
+import { isLocalMode } from '../../shared/api';
 import { useAsync } from '../../shared/hooks';
 import { Badge, Banner, Button, Card, Empty, Loading, ProgressBar, SectionTitle, StatTile } from '../../shared/components';
 import { colors, font, label, radius, space, statusColors, STATUS_LABEL } from '../../shared/theme';
@@ -92,7 +93,7 @@ export function HomeScreen() {
         <View style={styles.body}>
           {home.error ? <Banner tone="error" title="Could not load" message={home.error} action="Try again" onAction={refresh} /> : null}
 
-          {integrations && !integrations.otpDelivery ? (
+          {!isLocalMode() && integrations && !integrations.otpDelivery ? (
             <Banner
               tone="info"
               message="This salon's server has no SMS provider connected, so sign-in codes are shown on screen and no message is sent."
@@ -226,7 +227,7 @@ export function HomeScreen() {
                     <View style={{ flex: 1 }}>
                       <Text style={styles.paymentTitle}>{order.purpose.replace(/_/g, ' ')}</Text>
                       <Text style={styles.paymentSub}>
-                        {order.mode === 'simulated' ? 'Simulated payment (no money moved)' : order.mode}
+                        {isLocalMode() ? 'Saved on this phone' : order.mode === 'simulated' ? 'Simulated payment (no money moved)' : order.mode}
                       </Text>
                     </View>
                     <View style={{ alignItems: 'flex-end' }}>
@@ -240,9 +241,11 @@ export function HomeScreen() {
           ) : null}
 
           <Text style={styles.footnote}>
-            {integrations && !integrations.razorpayLive
-              ? 'Payments on this server run in simulated mode — no real money is charged and nothing is claimed as paid unless the server verified it.'
-              : 'Payments are verified on the server before anything is marked paid.'}
+            {isLocalMode()
+              ? 'Everything is saved on this phone. No real money is charged and no message is sent.'
+              : integrations && !integrations.razorpayLive
+                ? 'Payments on this server run in simulated mode — no real money is charged and nothing is claimed as paid unless the server verified it.'
+                : 'Payments are verified on the server before anything is marked paid.'}
           </Text>
         </View>
       </ScrollView>
@@ -294,7 +297,7 @@ const styles = StyleSheet.create({
 
   walletCard: {
     marginTop: space(5),
-    backgroundColor: colors.ink900,
+    backgroundColor: colors.brand500,
     borderRadius: radius.lg,
     padding: space(4),
   },

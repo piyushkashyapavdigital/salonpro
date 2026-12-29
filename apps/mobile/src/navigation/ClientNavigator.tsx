@@ -75,6 +75,7 @@ export function ClientNavigator() {
           items={ITEMS}
           detailTabs={DETAIL_TABS}
           initialTab="Home"
+          workspace="client"
         >
           {children}
         </WorkspaceShell>

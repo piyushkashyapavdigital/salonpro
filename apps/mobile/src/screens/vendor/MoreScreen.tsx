@@ -19,6 +19,7 @@ import { colors, font, radius, shadow, space } from '../../shared/theme';
 import { formatMoney } from '../../core';
 import type { Permission } from '../../core';
 import { useAppUpdate } from '../../shared/updates';
+import { GuideModeRow } from '../../guide/GuideMode';
 
 export function MoreScreen() {
   const navigation = useNavigation<any>();
@@ -88,14 +89,23 @@ export function MoreScreen() {
           {can('salon.reminder.read') || can('salon.reminder.manage') ? (
             <MenuRow icon="notifications-active" label="Reminders & messages" onPress={() => navigation.navigate('Reminders')} />
           ) : null}
-          {can('salon.settings.manage') || can('salon.user.manage') || can('salon.audit.read') ? (
-            <MenuRow icon="settings" label="Salon settings" hint="Hours, branches, users, audit log" onPress={() => navigation.navigate('Settings')} />
+          {can('salon.settings.manage') || can('salon.user.manage') ? (
+            <MenuRow icon="settings" label="Salon settings" hint="Salon details, branches, users & roles" onPress={() => navigation.navigate('Settings')} />
+          ) : null}
+          {can('salon.settings.manage') ? (
+            <MenuRow icon="add-business" label="Add salon" hint="Create another salon on this phone" onPress={() => navigation.navigate('AddSalon')} />
           ) : null}
         </Card>
 
         <SectionTitle title="This device" />
         <Card padded={false}>
-          <MenuRow icon="dns" label="Server address" hint={getApiBase()} onPress={() => navigation.navigate('ServerSettings')} />
+          <GuideModeRow />
+          <MenuRow
+            icon="dns"
+            label="Server address"
+            hint={getApiBase() || 'On this phone (offline)'}
+            onPress={() => navigation.navigate('ServerSettings')}
+          />
           <MenuRow
             icon="system-update"
             label="Check for updates"
@@ -114,8 +124,8 @@ export function MoreScreen() {
         </Card>
 
         <Text style={styles.footnote}>
-          The admin app never claims a message was sent or a payment captured unless the server recorded it. Where a connection
-          is missing (SMS, WhatsApp, Razorpay), the screens say so.
+          Turn Guide mode on to see a step-by-step tour of every screen. Without a server address, everything is saved on
+          this phone; messages (SMS, WhatsApp) are not sent and no real money is charged.
         </Text>
       </ScrollView>
     </SafeAreaView>

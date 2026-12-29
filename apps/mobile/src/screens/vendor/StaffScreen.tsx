@@ -150,8 +150,7 @@ export function StaffScreen() {
             ) : null}
             <Button label={addBusy ? 'Adding…' : 'Add staff member'} loading={addBusy} onPress={() => void addStaff()} style={{ marginTop: space(3) }} />
             <Text style={styles.note}>
-              No invitation is sent. The person can sign in right away with this number and a one-time code — on this demo
-              server the code is shown on screen because no SMS provider is configured.
+              No invitation is sent. The person can sign in right away with this number: choose Salon on the sign-in screen.
             </Text>
           </Card>
         ) : null}

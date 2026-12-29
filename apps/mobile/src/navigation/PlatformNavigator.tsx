@@ -5,7 +5,6 @@ import { colors } from '../shared/theme';
 import { PlatformOverviewScreen } from '../screens/platform/PlatformOverviewScreen';
 import { PlatformSalonsScreen } from '../screens/platform/PlatformSalonsScreen';
 import { PlatformVendorsScreen } from '../screens/platform/PlatformVendorsScreen';
-import { PlatformAuditScreen } from '../screens/platform/PlatformAuditScreen';
 import { PlatformAccountScreen } from '../screens/platform/PlatformAccountScreen';
 import { PlatformSalonDetailScreen } from '../screens/platform/PlatformSalonDetailScreen';
 import { PlatformCreateSalonScreen } from '../screens/platform/PlatformCreateSalonScreen';
@@ -20,7 +19,6 @@ const ITEMS: GlobalTabItem[] = [
   { name: 'Overview', label: 'Overview', icon: 'space-dashboard' },
   { name: 'Salons', label: 'Salons', icon: 'storefront' },
   { name: 'Vendors', label: 'Vendors', icon: 'badge' },
-  { name: 'Audit', label: 'Audit', icon: 'history-edu' },
   { name: 'Account', label: 'Account', icon: 'manage-accounts' },
 ];
 
@@ -48,7 +46,6 @@ function MainTabs() {
       <Tabs.Screen name="Overview" component={PlatformOverviewScreen} />
       <Tabs.Screen name="Salons" component={PlatformSalonsScreen} />
       <Tabs.Screen name="Vendors" component={PlatformVendorsScreen} />
-      <Tabs.Screen name="Audit" component={PlatformAuditScreen} />
       <Tabs.Screen name="Account" component={PlatformAccountScreen} />
     </Tabs.Navigator>
   );
@@ -69,6 +66,7 @@ export function PlatformNavigator() {
           items={ITEMS}
           detailTabs={DETAIL_TABS}
           initialTab="Overview"
+          workspace="platform"
         >
           {children}
         </WorkspaceShell>

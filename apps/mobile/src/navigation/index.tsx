@@ -3,39 +3,59 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../shared/auth';
 import { colors } from '../shared/theme';
 import { SignInScreen } from '../screens/SignInScreen';
+import { AddSalonScreen } from '../screens/AddSalonScreen';
+import { ServerSettingsScreen } from '../screens/ServerSettingsScreen';
+import { GuideProvider } from '../guide/GuideMode';
 import { ClientNavigator } from './ClientNavigator';
 import { VendorNavigator } from './VendorNavigator';
 import { PlatformNavigator } from './PlatformNavigator';
+import type { AuthStackParamList } from './types';
 
-const AuthStack = createNativeStackNavigator<{ SignIn: undefined }>();
+const AuthStack = createNativeStackNavigator<AuthStackParamList>();
 
 function AuthNavigator() {
   return (
     <AuthStack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
       <AuthStack.Screen name="SignIn" component={SignInScreen} options={{ animation: 'fade' }} />
+      <AuthStack.Screen name="AddSalon" component={AddSalonScreen} />
+      <AuthStack.Screen name="ServerSettings" component={ServerSettingsScreen} />
     </AuthStack.Navigator>
   );
 }
 
 /**
- * One binary, three workspaces. The server resolves the role; this only picks
- * the shell the role belongs to. A missing workspace (an old server) falls back
- * to the role mapping so the app degrades safely instead of showing the wrong
- * tenant.
+ * One binary, three workspaces: Admin (platform), Salon (vendor) and Client.
+ * The sign-in role decides the shell; an old server's extra staff roles still
+ * fall back to the vendor workspace so nothing breaks.
  */
 export function RootNavigator() {
   const { user } = useAuth();
 
-  if (!user) return <AuthNavigator />;
-
-  const workspace =
-    user.workspace ??
-    (user.role === 'super_admin' ? 'platform' : user.role === 'customer' ? 'client' : 'vendor');
-
-  if (workspace === 'platform') return <PlatformNavigator />;
-  if (workspace === 'vendor') return <VendorNavigator />;
-  return <ClientNavigator />;
+  return (
+    <GuideProvider>
+      {!user ? (
+        <AuthNavigator />
+      ) : (user.workspace ?? (user.role === 'super_admin' ? 'platform' : user.role === 'customer' ? 'client' : 'vendor')) === 'platform' ? (
+        <PlatformNavigator />
+      ) : (user.workspace ?? (user.role === 'super_admin' ? 'platform' : user.role === 'customer' ? 'client' : 'vendor')) === 'vendor' ? (
+        <VendorNavigator />
+      ) : (
+        <ClientNavigator />
+      )}
+    </GuideProvider>
+  );
 }
 
-export type { ClientStackParamList, ClientTabParamList, RootStackParamList, TabParamList, VendorStackParamList, VendorTabParamList, PlatformStackParamList, PlatformTabParamList } from './types';
+export type {
+  AuthStackParamList,
+  AddSalonParams,
+  ClientStackParamList,
+  ClientTabParamList,
+  RootStackParamList,
+  TabParamList,
+  VendorStackParamList,
+  VendorTabParamList,
+  PlatformStackParamList,
+  PlatformTabParamList,
+} from './types';
 export { HeaderBack, PageHead, TabIcon } from './common';

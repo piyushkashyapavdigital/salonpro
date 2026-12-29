@@ -1,21 +1,21 @@
 /**
  * Build-time configuration for the unified SalonPro app.
  *
- * `BUILD_API_BASE` is where this build looks for the API by default. It is only
- * a default: the sign-in screen has a "Salon server address" card that stores a
- * different server on the phone, which is how one APK can be handed to any
- * salon. The release script rewrites this file from `SALONPRO_API_BASE` so a
- * published APK points at the hosted API out of the box.
+ * `BUILD_API_BASE` is where this build looks for the API by default. It is
+ * empty on purpose: with no server address the app runs fully offline, with all
+ * data kept on the phone. Entering a server address (sign-in screen → "Salon
+ * server address", or Settings → Server address) switches the app to that
+ * server, for example a SalonPro server running on the salon's own computer.
  */
-export const BUILD_API_BASE = 'https://salonpro-rosy.vercel.app';
+export const BUILD_API_BASE = '';
 
-/** One-tap LAN options, shown in development builds only. Release builds are HTTPS-only. */
+/** One-tap LAN options, kept for development builds. */
 const DEV_BUILD = typeof __DEV__ !== 'undefined' && __DEV__;
 export const SERVER_PRESETS: string[] = DEV_BUILD
   ? ['http://192.168.1.34:4000', 'http://10.0.2.2:4000']
   : [];
 
-export const APP_VERSION = '2.2.0';
+export const APP_VERSION = '2.3.0';
 export const APP_NAME = 'SalonPro';
 
 /**

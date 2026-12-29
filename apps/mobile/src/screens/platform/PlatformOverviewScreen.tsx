@@ -16,7 +16,7 @@ import {
   StatTile,
 } from '../../shared/components';
 import { colors, font, space } from '../../shared/theme';
-import { formatMoney, formatMoneyShort, relativeTime } from '../../core';
+import { formatMoney, formatMoneyShort } from '../../core';
 
 export function PlatformOverviewScreen() {
   const navigation = useNavigation<any>();
@@ -40,7 +40,7 @@ export function PlatformOverviewScreen() {
       <GradientHeader
         title="Platform console"
         subtitle="Every salon on this server"
-        right={<Badge label="ADMIN" bg={colors.white} fg={colors.grape} />}
+        right={<Badge label="ADMIN" bg={colors.brand100} fg={colors.brand600} />}
       >
         <View style={styles.heroStats}>
           <View style={styles.heroStat}>
@@ -108,40 +108,16 @@ export function PlatformOverviewScreen() {
             message="Create the first salon from the Salons tab. The owner can then sign in with their mobile number."
           />
         )}
-
-        <SectionTitle title="Latest platform activity" action="Audit log" onAction={() => navigation.navigate('Audit')} />
-        {data?.recentAudit?.length ? (
-          <Card padded={false}>
-            {data.recentAudit.map((entry) => (
-              <View key={entry.id} style={styles.auditRow}>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.auditAction}>{entry.action}</Text>
-                  <Text style={styles.auditMeta}>
-                    {entry.actorName ?? 'System'} · {entry.entityType} · {relativeTime(entry.timestamp)}
-                  </Text>
-                </View>
-                <Text style={styles.auditTime}>{formatDateTimeShort(entry.timestamp)}</Text>
-              </View>
-            ))}
-          </Card>
-        ) : (
-          <Empty icon="📝" title="No activity yet" message="Platform actions will appear here." />
-        )}
       </View>
     </Screen>
   );
 }
 
-function formatDateTimeShort(iso: string): string {
-  const d = new Date(iso);
-  return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
-}
-
 const styles = StyleSheet.create({
-  heroStats: { flexDirection: 'row', gap: space(4), marginTop: space(5) },
+  heroStats: { flexDirection: 'row', gap: space(4), marginTop: space(4) },
   heroStat: { flex: 1 },
-  heroLabel: { color: colors.brand100, fontSize: font.size.xs, textTransform: 'uppercase', letterSpacing: 0.6 },
-  heroValue: { color: colors.white, fontSize: font.size.xxl, fontWeight: font.weight.heavy, marginTop: 2 },
+  heroLabel: { color: colors.ink500, fontSize: font.size.xs, textTransform: 'uppercase', letterSpacing: 0.6 },
+  heroValue: { color: colors.ink900, fontSize: font.size.xxl, fontWeight: font.weight.heavy, marginTop: 2 },
   body: { padding: space(4), gap: space(3) },
   grid: { flexDirection: 'row', gap: space(3) },
   salonRow: {
@@ -155,16 +131,4 @@ const styles = StyleSheet.create({
   },
   salonName: { fontSize: font.size.sm, fontWeight: font.weight.semibold, color: colors.ink800 },
   salonMeta: { fontSize: font.size.xs, color: colors.ink400, marginTop: 2, textTransform: 'capitalize' },
-  auditRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: space(3),
-    paddingHorizontal: space(4),
-    paddingVertical: space(3),
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: colors.ink100,
-  },
-  auditAction: { fontSize: font.size.sm, fontWeight: font.weight.semibold, color: colors.ink800 },
-  auditMeta: { fontSize: font.size.xs, color: colors.ink400, marginTop: 2 },
-  auditTime: { fontSize: font.size.xs, color: colors.ink300 },
 });

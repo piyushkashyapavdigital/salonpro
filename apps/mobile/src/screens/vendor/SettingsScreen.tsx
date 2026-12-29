@@ -1,6 +1,6 @@
 /**
  * Settings: the salon's own details, how wallets spend, branches and holidays,
- * who works here and with what role, and the audit log.
+ * who works here and with what role, plus the Guide mode switch.
  *
  * Only the owner sees the editing affordances; the server enforces the same rule,
  * so a manager opening this screen gets read-only views rather than a form that
@@ -15,9 +15,10 @@ import { useAuth } from '../../shared/auth';
 import { getApiBase } from '../../shared/api';
 import { admin } from '../../shared/endpoints';
 import { errorMessage, useAsync } from '../../shared/hooks';
-import { Badge, Banner, Button, Card, Chip, Empty, Field, Loading, Row, SectionTitle } from '../../shared/components';
+import { Badge, Banner, Button, Card, Chip, Field, Loading, Row, SectionTitle } from '../../shared/components';
 import { colors, font, radius, shadow, space } from '../../shared/theme';
-import { formatDateTime, formatMoney, isoDate } from '../../core';
+import { formatMoney, isoDate } from '../../core';
+import { GuideModeCard } from '../../guide/GuideMode';
 
 const ROLES = ['salon_owner', 'branch_manager', 'receptionist', 'salon_staff'] as const;
 
@@ -28,9 +29,8 @@ export function SettingsScreen() {
   const settings = useAsync(() => admin.settings(), []);
   const branches = useAsync(() => admin.branches(), []);
   const users = useAsync(() => admin.users(), []);
-  const audit = useAsync(() => admin.audit({ limit: 60 }), []);
 
-  const [tab, setTab] = useState<'salon' | 'branches' | 'people' | 'audit'>('salon');
+  const [tab, setTab] = useState<'salon' | 'branches' | 'people'>('salon');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -144,7 +144,7 @@ export function SettingsScreen() {
     await run(async () => {
       await admin.addHoliday(holidayDraft.branchId, { date, reason: holidayDraft.reason.trim() || 'Salon holiday' });
       setHolidayDraft(null);
-      await Promise.all([branches.reload(), audit.reload()]);
+      await branches.reload();
     }, `Closed on ${date}.`);
   };
 
@@ -156,7 +156,7 @@ export function SettingsScreen() {
         onPress: () =>
           void run(async () => {
             await admin.updateUser(id, { role });
-            await Promise.all([users.reload(), audit.reload()]);
+            await users.reload();
           }, `${name} is now ${role.replace(/_/g, ' ')}.`),
       },
     ]);
@@ -164,7 +164,7 @@ export function SettingsScreen() {
   const setStatus = (id: string, name: string, status: 'active' | 'deactivated') =>
     void run(async () => {
       await admin.updateUser(id, { status });
-      await Promise.all([users.reload(), audit.reload()]);
+      await users.reload();
     }, status === 'active' ? `${name} can sign in again.` : `${name} cannot sign in any more.`);
 
   return (
@@ -188,7 +188,6 @@ export function SettingsScreen() {
               settings.refresh();
               branches.refresh();
               users.refresh();
-              audit.refresh();
             }}
             tintColor={colors.brand500}
           />
@@ -198,11 +197,12 @@ export function SettingsScreen() {
           <Chip label="Salon" active={tab === 'salon'} onPress={() => setTab('salon')} />
           <Chip label="Branches" active={tab === 'branches'} onPress={() => setTab('branches')} />
           <Chip label="People & roles" active={tab === 'people'} onPress={() => setTab('people')} />
-          <Chip label="Audit log" active={tab === 'audit'} onPress={() => setTab('audit')} />
         </ScrollView>
 
         {error ? <Banner tone="error" title="Not saved" message={error} /> : null}
         {message ? <Banner tone="success" message={message} /> : null}
+
+        <GuideModeCard />
 
         {tab === 'salon' ? (
           settings.loading && !salon ? (
@@ -417,7 +417,7 @@ export function SettingsScreen() {
                       onPress={() =>
                         void run(async () => {
                           await admin.updateBranch(branch.id, { status: branch.status === 'active' ? 'inactive' : 'active' });
-                          await Promise.all([branches.reload(), audit.reload()]);
+                          await branches.reload();
                         }, branch.status === 'active' ? `${branch.name} is closed for new bookings.` : `${branch.name} is open again.`)
                       }
                     />
@@ -507,47 +507,10 @@ export function SettingsScreen() {
           </>
         ) : null}
 
-        {tab === 'audit' ? (
-          <>
-            {audit.error ? <Banner tone="error" message={audit.error} action="Try again" onAction={audit.reload} /> : null}
-            <Card>
-              <Text style={styles.note}>
-                Every change to money, roles, settings and appointments is written here with the person who did it. Entries are
-                never edited or deleted.
-              </Text>
-            </Card>
-            {(audit.data?.logs ?? []).length === 0 ? (
-              <Card>
-                <Empty icon="🗂" title="Nothing logged yet" />
-              </Card>
-            ) : (
-              audit.data!.logs.map((entry) => (
-                <Card key={entry.id}>
-                  <View style={styles.logHead}>
-                    <View style={{ flex: 1 }}>
-                      <Text style={styles.logAction}>{entry.action.replace(/\./g, ' › ').replace(/_/g, ' ')}</Text>
-                      <Text style={styles.note}>
-                        {entry.actorName ?? 'system'} · {entry.entityType}
-                        {entry.entityId ? ` · ${entry.entityId.slice(0, 8)}` : ''} · {formatDateTime(entry.timestamp)}
-                      </Text>
-                    </View>
-                  </View>
-                  {entry.meta && Object.keys(entry.meta).length ? (
-                    <Text style={styles.logMeta} numberOfLines={3}>
-                      {JSON.stringify(entry.meta)}
-                    </Text>
-                  ) : null}
-                </Card>
-              ))
-            )}
-          </>
-        ) : null}
-
         <Button label="Refresh" variant="ghost" onPress={() => {
           settings.reload();
           branches.reload();
           users.reload();
-          audit.reload();
         }} />
       </ScrollView>
     </SafeAreaView>

@@ -1,24 +1,28 @@
 /**
- * The API client both apps share.
+ * The API client the apps share.
  *
- * Choices worth knowing, and why:
- *   - The server address lives in AsyncStorage and can be changed at runtime
- *     from the sign-in screen, so one APK works against any reachable SalonPro
- *     server (a hosted URL, a laptop on the same Wi-Fi, a salon's own box).
- *   - A 401 clears the session and notifies the app through a listener instead
- *     of a window event; React Native has no `window`.
- *   - Release builds require HTTPS. Cleartext HTTP is allowed only in a
- *     development build (debug manifest), never in the shipped app.
- *   - The session token is stored in secure storage (Android Keystore / iOS
- *     Keychain) through `secureStore.ts`, never in plain AsyncStorage.
+ * Two modes, chosen by the server address:
+ *   - No server address stored → the on-phone engine (`local.ts`). The app works
+ *     fully offline; every salon, booking, wallet and payment lives on the phone.
+ *   - A server address stored → real HTTP calls to that SalonPro server (a
+ *     hosted URL, or a laptop / salon computer on the same network).
+ *
+ * A 401 clears the session and notifies the app through a listener instead
+ * of a window event; React Native has no `window`.
+ *
+ * The session token is stored in secure storage (Android Keystore / iOS
+ * Keychain) through `secureStore.ts`, never in plain AsyncStorage.
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ApiErrorShape } from '../core';
 import { BUILD_API_BASE } from '../config';
+import { ApiError } from './apiError';
+import { localRequest } from './local';
 import { getSecureItem, migrateLegacyItem, setSecureItem } from './secureStore';
 
+export { ApiError };
+
 const TOKEN_KEY = 'salonpro.token';
-const DEV_BUILD = typeof __DEV__ !== 'undefined' && __DEV__;
 const BASE_KEY = 'salonpro.apiBase';
 
 /* ------------------------------------------------------------------ */
@@ -29,6 +33,7 @@ const BASE_KEY = 'salonpro.apiBase';
  * Normalise what a person types:
  * `192.168.1.34:4000` → `http://192.168.1.34:4000`,
  * `https://salon.example.com/api/` → `https://salon.example.com`.
+ * An empty value means "no server — work on this phone".
  */
 export function normalizeApiBase(input: string): string {
   const trimmed = input.trim().replace(/\/+$/, '');
@@ -44,6 +49,11 @@ export function getApiBase(): string {
   return cachedBase ?? BUILD_API_BASE;
 }
 
+/** True when there is no server address: the app uses the on-phone engine. */
+export function isLocalMode(): boolean {
+  return getApiBase() === '';
+}
+
 /** Load the stored address once at start-up. */
 export async function initApiBase(): Promise<void> {
   try {
@@ -57,9 +67,6 @@ export async function initApiBase(): Promise<void> {
 /** Store (or clear, with `null`) the phone's server address. */
 export async function setApiBase(base: string | null): Promise<void> {
   const clean = normalizeApiBase(base ?? '');
-  if (clean && !DEV_BUILD && !/^https:\/\//i.test(clean)) {
-    throw new Error('This build only connects over HTTPS. Use an https:// server address.');
-  }
   cachedBase = clean && clean !== BUILD_API_BASE ? clean : null;
   try {
     if (cachedBase) await AsyncStorage.setItem(BASE_KEY, cachedBase);
@@ -82,14 +89,12 @@ export interface ServerCheck {
 /**
  * Ask an address whether it is a SalonPro API before committing to it. A
  * captive portal or someone else's server must not be accepted as "connected",
- * so the answer has to be a real `/api/health` with `ok: true`.
+ * so the answer has to be a real `/api/health` with `ok: true`. Plain http is
+ * allowed so a server on the salon's own computer (local network) works.
  */
 export async function checkApiBase(input: string): Promise<ServerCheck> {
   const base = normalizeApiBase(input);
   if (!base) return { ok: false, message: 'Enter your salon server address first.' };
-  if (!DEV_BUILD && !/^https:\/\//i.test(base)) {
-    return { ok: false, message: 'This build only connects over HTTPS. Use an https:// server address.' };
-  }
 
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 8000);
@@ -160,20 +165,6 @@ export function onSignedOut(listener: Listener): () => void {
 /* Requests                                                            */
 /* ------------------------------------------------------------------ */
 
-export class ApiError extends Error {
-  status: number;
-  code: string;
-  details?: unknown;
-
-  constructor(status: number, code: string, message: string, details?: unknown) {
-    super(message);
-    this.name = 'ApiError';
-    this.status = status;
-    this.code = code;
-    this.details = details;
-  }
-}
-
 interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   body?: unknown;
@@ -182,6 +173,13 @@ interface RequestOptions {
 }
 
 export async function api<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
+  const method = options.method ?? 'GET';
+
+  /* On-phone mode: no server, no network. */
+  if (isLocalMode() && !path.startsWith('http')) {
+    return (await localRequest(path, method, options.body)) as T;
+  }
+
   const headers: Record<string, string> = { accept: 'application/json' };
   if (options.body !== undefined) headers['content-type'] = 'application/json';
   const token = options.anonymous ? null : cachedToken;
@@ -193,7 +191,7 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
   let response: Response;
   try {
     response = await fetch(apiUrl(path), {
-      method: options.method ?? 'GET',
+      method,
       headers,
       body: options.body === undefined ? undefined : JSON.stringify(options.body),
       signal: controller.signal,
@@ -239,4 +237,9 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
   }
 
   return data as T;
+}
+
+/** Kept for callers that only need to know whether the phone is storing data locally. */
+export async function clearLocalData(): Promise<void> {
+  await localRequest('/auth/logout', 'POST');
 }

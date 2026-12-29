@@ -9,13 +9,14 @@ import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../../shared/auth';
-import { getApiBase } from '../../shared/api';
+import { getApiBase, isLocalMode } from '../../shared/api';
 import { customer } from '../../shared/endpoints';
 import { useAsync } from '../../shared/hooks';
 import { AppSheet, Avatar, Banner, Button, Card, Loading, Row, SectionTitle, type SheetRequest } from '../../shared/components';
 import { colors, font, radius, shadow, space } from '../../shared/theme';
 import { formatDate, formatMoney } from '../../core';
 import { useAppUpdate } from '../../shared/updates';
+import { GuideModeCard } from '../../guide/GuideMode';
 
 export function ProfileScreen() {
   const navigation = useNavigation<any>();
@@ -28,7 +29,7 @@ export function ProfileScreen() {
   const confirmSignOut = () =>
     setSheet({
       title: 'Sign out?',
-      message: 'You will need a new one-time code to sign back in.',
+      message: 'You will need your mobile number to sign back in.',
       confirmLabel: 'Sign out',
       destructive: true,
       onConfirm: () => void signOut(),
@@ -121,7 +122,12 @@ export function ProfileScreen() {
               <MenuRow icon="local-offer" label="Offers and coupons" onPress={() => navigation.navigate('Offers')} />
               <MenuRow icon="card-giftcard" label="Refer a friend" onPress={() => navigation.navigate('Referral')} />
               <MenuRow icon="notifications-none" label="Messages from the salon" onPress={() => navigation.navigate('Notifications')} />
-              <MenuRow icon="dns" label="Salon server address" hint={getApiBase()} onPress={() => navigation.navigate('ServerSettings')} />
+              <MenuRow
+                icon="dns"
+                label="Salon server address"
+                hint={getApiBase() || 'On this phone (offline)'}
+                onPress={() => navigation.navigate('ServerSettings')}
+              />
               <MenuRow
                 icon="system-update"
                 label="Check for updates"
@@ -130,10 +136,14 @@ export function ProfileScreen() {
               />
             </Card>
 
+            <SectionTitle title="Guide" />
+            <GuideModeCard />
+
             <SectionTitle title="Account" />
             <Card>
               <Text style={styles.about}>
-                Signed in as {user?.role?.replace(/_/g, ' ') ?? 'customer'}. {currentVersion} · API {getApiBase()}
+                Signed in as {user?.role?.replace(/_/g, ' ') ?? 'customer'}. {currentVersion} ·{' '}
+                {isLocalMode() ? 'saved on this phone' : `server ${getApiBase()}`}
               </Text>
               <Button label="Sign out" variant="secondary" onPress={confirmSignOut} style={{ marginTop: space(3) }} />
               <Button
@@ -227,7 +237,7 @@ const styles = StyleSheet.create({
   toggleLabel: { fontSize: font.size.sm, fontWeight: font.weight.semibold, color: colors.ink800 },
   toggleHint: { fontSize: font.size.xs, color: colors.ink400, marginTop: 2 },
   switch: { width: 48, height: 28, borderRadius: radius.pill, backgroundColor: colors.ink100, padding: 3, justifyContent: 'center' },
-  switchOn: { backgroundColor: colors.brand500 },
+  switchOn: { backgroundColor: '#34C759' },
   knob: { width: 22, height: 22, borderRadius: radius.pill, backgroundColor: colors.white, ...shadow.card },
   knobOn: { alignSelf: 'flex-end' },
   menuRow: { flexDirection: 'row', alignItems: 'center', gap: space(3), padding: space(4), borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.ink100 },

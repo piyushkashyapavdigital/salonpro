@@ -6,7 +6,7 @@
  * change shows up as a type error rather than a blank screen.
  */
 import { api } from './api';
-import type { Appointment, Wallet, WalletTransaction } from '../core';
+import type { Appointment, Role, Wallet, WalletTransaction } from '../core';
 import type {
   AdminAppointmentsResponse,
   AdminAuditResponse,
@@ -73,6 +73,21 @@ const qs = (params: Record<string, string | number | boolean | undefined | null>
 /* ------------------------------------------------------------------ */
 
 export const auth = {
+  /** On-phone sign-in: pick Admin, Salon or Client, then phone and name. */
+  localLogin: (body: { role: Role; phone: string; name?: string }) =>
+    api<SessionResponse>('/auth/local-login', { method: 'POST', body, anonymous: true }),
+
+  /** Create a salon on this phone and sign in as its owner. */
+  registerSalon: (body: {
+    name: string;
+    address: string;
+    contact?: string | null;
+    ownerName: string;
+    ownerPhone: string;
+    branchName?: string;
+    plan?: 'trial' | 'growth' | 'pro';
+  }) => api<SessionResponse>('/auth/register-salon', { method: 'POST', body }),
+
   requestOtp: (phone: string) =>
     api<OtpRequestResponse>('/auth/otp/request', { method: 'POST', body: { phone }, anonymous: true }),
 
@@ -190,6 +205,9 @@ export const customer = {
   referrals: () => api<ReferralsResponse>('/customer/referrals'),
   reviewLink: (appointmentId?: string) =>
     api<ReviewLinkResponse>('/customer/reviews/link', { method: 'POST', body: { appointmentId } }),
+  /** On-phone review: saves the rating and note directly in local mode. */
+  submitReview: (body: { appointmentId: string; rating: number; message?: string }) =>
+    api<{ ok: true; review: unknown }>('/customer/reviews', { method: 'POST', body }),
   pushSubscription: (body: { token: string; platform: string }) =>
     api<{ ok: true; mode?: string }>('/customer/push-subscription', { method: 'POST', body }),
   requestAccountDeletion: (body: { reason?: string; confirm: true }) =>

@@ -2,13 +2,16 @@ import React, { createContext, useContext, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, font, radius, space } from '../shared/theme';
+import { colors, font, radius, shadow, space } from '../shared/theme';
+import { GuideTour } from '../guide/GuideMode';
 
 export type GlobalTabItem = {
   name: string;
   label: string;
   icon: string;
 };
+
+export type WorkspaceName = 'platform' | 'vendor' | 'client';
 
 /**
  * The active tab inside the nested tab navigator.
@@ -48,7 +51,7 @@ function TabButton({
       style={styles.item}
     >
       <View style={[styles.iconWrap, active && styles.iconWrapActive]}>
-        <MaterialIcons name={item.icon} size={20} color={active ? colors.ink900 : colors.ink400} />
+        <MaterialIcons name={item.icon} size={22} color={active ? colors.brand500 : colors.ink400} />
       </View>
       <Text style={[styles.label, active && styles.labelActive]} numberOfLines={1}>
         {item.label}
@@ -58,9 +61,9 @@ function TabButton({
 }
 
 /**
- * The bottom bar for every workspace screen: a flat white surface with a
- * hairline top border and a subtle tinted seat behind the active icon. It lives
- * in the stack's `layout` so it survives pushed detail screens.
+ * The bottom bar for every workspace screen: a clean white iOS-style bar with a
+ * hairline top border and blue active tab. It lives in the stack's `layout` so
+ * it survives pushed detail screens.
  */
 export function GlobalTabBar({
   items,
@@ -74,7 +77,7 @@ export function GlobalTabBar({
   const insets = useSafeAreaInsets();
 
   return (
-    <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, space(1.5)) }]}>
+    <View style={[styles.bar, { paddingBottom: Math.max(insets.bottom, space(2)) }]}>
       {items.map((item) => (
         <TabButton
           key={item.name}
@@ -90,7 +93,8 @@ export function GlobalTabBar({
 /**
  * Wraps a native stack with the persistent tab bar. The navigator passes its
  * own state and navigation helpers, so the bar can identify the current screen
- * and switch tabs without a second navigation container.
+ * and switch tabs without a second navigation container. Guide mode draws its
+ * tour card for the current screen just above the bar.
  */
 export function WorkspaceShell({
   children,
@@ -99,6 +103,7 @@ export function WorkspaceShell({
   items,
   detailTabs,
   initialTab,
+  workspace,
 }: {
   children: React.ReactNode;
   state: any;
@@ -106,12 +111,15 @@ export function WorkspaceShell({
   items: readonly GlobalTabItem[];
   detailTabs: Record<string, string>;
   initialTab: string;
+  workspace: WorkspaceName;
 }) {
   const [tabActive, setTabActive] = useState(initialTab);
 
   const route = state.routes[state.index ?? 0];
   const active = route?.name === 'Main' ? tabActive : detailTabs[route?.name] ?? tabActive;
   const resolved = items.some((item) => item.name === active) ? active : items[0]?.name ?? '';
+  const screenName = route?.name === 'Main' ? resolved : route?.name ?? '';
+  const guideKey = `${workspace}:${screenName}`;
 
   return (
     <WorkspaceTabContext.Provider value={{ active: tabActive, setActive: setTabActive }}>
@@ -125,6 +133,7 @@ export function WorkspaceShell({
             navigation.navigate('Main', { screen: name });
           }}
         />
+        <GuideTour guideKey={guideKey} />
       </View>
     </WorkspaceTabContext.Provider>
   );
@@ -136,11 +145,12 @@ const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: colors.white,
+    backgroundColor: 'rgba(255,255,255,0.98)',
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
     paddingTop: space(1.5),
     paddingHorizontal: space(1),
+    ...shadow.card,
   },
   item: {
     flex: 1,
@@ -157,12 +167,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  iconWrapActive: { backgroundColor: colors.ink100 },
+  iconWrapActive: { backgroundColor: colors.brand100 },
   label: {
     fontSize: 11,
     lineHeight: 14,
     fontWeight: font.weight.medium,
     color: colors.ink400,
   },
-  labelActive: { color: colors.ink900, fontWeight: font.weight.semibold },
+  labelActive: { color: colors.brand500, fontWeight: font.weight.semibold },
 });
