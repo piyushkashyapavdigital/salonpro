@@ -348,6 +348,10 @@ export interface SalonReview {
   customerPhone: string | null;
   /** True only when the customer was sent to Google after a 4–5★ rating. */
   googleRedirected: boolean;
+  /** True only when the review was tied to a verified customer/visit token. */
+  verified?: boolean;
+  /** Moderation label so unverified hosted feedback is never mistaken for a verified visit. */
+  moderation?: 'customer_verified' | 'unverified';
   source: string;
   createdAt: string;
 }
