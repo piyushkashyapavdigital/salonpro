@@ -24,6 +24,14 @@ import { formatDateTime, relativeTime } from '../../core';
 const STAGES = ['day7', 'day14', 'day30', 'appointment'] as const;
 const CHANNELS = ['whatsapp', 'push', 'sms', 'email'] as const;
 const TEMPLATE_KEYS = ['day7', 'day14', 'day30', 'appointment_confirmation', 'referral_reward', 'wallet_credit'] as const;
+const TEMPLATE_LABELS: Record<string, string> = {
+  day7: 'Day 7 after visit',
+  day14: 'Day 14 after visit',
+  day30: 'Day 30 after visit',
+  appointment_confirmation: 'Booking confirmation',
+  referral_reward: 'Referral reward',
+  wallet_credit: 'Wallet credit',
+};
 
 export function RemindersScreen() {
   const navigation = useNavigation<any>();
@@ -124,7 +132,16 @@ export function RemindersScreen() {
             setMessage(null);
             try {
               const result = await admin.runReminders();
-              setMessage(`Scheduler ran: ${JSON.stringify(result.result).slice(0, 200)}`);
+              const run = (result.result ?? {}) as { queued?: number; delivered?: number; note?: string };
+              if (typeof run.queued !== 'number') {
+                setMessage(run.note ?? 'Reminder checks finished.');
+              } else if (run.queued === 0) {
+                setMessage(run.note ?? 'No reminders were due yet. Nothing was sent.');
+              } else {
+                setMessage(
+                  `${run.queued} reminder${run.queued === 1 ? '' : 's'} queued, ${run.delivered ?? 0} delivered.${run.note ? ` ${run.note}` : ''}`,
+                );
+              }
               await reminders.reload();
             } catch (err) {
               setError(errorMessage(err));
@@ -232,7 +249,7 @@ export function RemindersScreen() {
                   {TEMPLATE_KEYS.map((key) => (
                     <Field
                       key={key}
-                      label={key.replace(/_/g, ' ')}
+                      label={TEMPLATE_LABELS[key] ?? key.replace(/_/g, ' ')}
                       value={templateValues[key] ?? ''}
                       onChangeText={(value) => setTemplates((current) => ({ ...(current ?? templateValues), [key]: value }))}
                       multiline
@@ -242,8 +259,8 @@ export function RemindersScreen() {
                     />
                   ))}
                   <Text style={styles.note}>
-                    Placeholders like {'{{customerName}}'} and {'{{salonName}}'} are filled in by the server when the message is
-                    queued. A message with an unknown placeholder is sent as-is rather than pretending to have a name.
+                    Placeholders like {'{{customer_name}}'}, {'{{salon_name}}'}, {'{{booking_link}}'}, {'{{appointment_date}}'} and
+                    {'{{amount}}'} are filled in when the message is queued. A message with an unknown placeholder is sent as-is.
                   </Text>
                 </Card>
               </>
@@ -262,7 +279,7 @@ export function RemindersScreen() {
               <View style={styles.messageHead}>
                 <View style={{ flex: 1 }}>
                   <Text style={styles.messageStage}>
-                    {notification.stage ? notification.stage.replace('day', 'Day ') : notification.template.replace(/_/g, ' ')}
+                    {notification.stage ? notification.stage.replace('day', 'Day ') : TEMPLATE_LABELS[notification.template] ?? notification.template.replace(/_/g, ' ')}
                   </Text>
                   <Text style={styles.meta}>
                     {notification.customerName ?? 'Customer'} · {notification.channel} ·{' '}
@@ -294,10 +311,14 @@ export function RemindersScreen() {
           ))
         )}
 
-        <Row label="Scheduler" value="Every 15 minutes on the server, plus a daily sweep" />
+        <Row
+          label="Scheduler"
+          value={isLocalMode() ? 'Runs when you tap Run now' : 'Every 15 minutes on the server, plus a daily sweep'}
+        />
         <Text style={styles.note}>
-          Queued: {formatDateTime(new Date().toISOString())} · The server never reports a message as sent without a provider
-          receipt.
+          {isLocalMode()
+            ? 'Messages are recorded on this phone only. Nothing is sent by SMS, WhatsApp or push.'
+            : 'The server never reports a message as sent without a provider receipt.'}
         </Text>
       </ScrollView>
     </SafeAreaView>

@@ -18,7 +18,10 @@ export interface ScopeFilter {
 }
 
 function branchClause(alias: string, branchIds?: string[]) {
-  if (!branchIds || !branchIds.length) return { sql: '', params: [] as string[] };
+  /* `undefined` means "all branches in the salon"; an empty array means the
+   * caller is scoped to no branches and must see no rows. */
+  if (branchIds === undefined) return { sql: '', params: [] as string[] };
+  if (branchIds.length === 0) return { sql: ' AND 1=0', params: [] as string[] };
   return {
     sql: ` AND ${alias}.branchId IN (${branchIds.map(() => '?').join(',')})`,
     params: branchIds,
@@ -66,12 +69,16 @@ export async function todayOverview(scope: ScopeFilter, date = isoDate()): Promi
   const newCustomers = await scalar<number>(
     `SELECT COUNT(*) FROM users u
       WHERE u.role = 'customer' AND ${day10('u."createdAt"')} = ?
-        AND EXISTS (SELECT 1 FROM service_records sr WHERE sr.customerId = u.id AND sr.salonId = ?)`,
+        AND EXISTS (SELECT 1 FROM service_records sr WHERE sr.customerId = u.id AND sr.salonId = ?${s.sql})`,
     date,
     scope.salonId,
+    ...s.params,
   );
   const newRegistrations = await scalar<number>(
-    `SELECT COUNT(*) FROM users WHERE role = 'customer' AND ${day10('"createdAt"')} = ?`,
+    `SELECT COUNT(*) FROM users u
+       JOIN customer_profiles cp ON cp.customerId = u.id AND cp.salonId = ?
+      WHERE u.role = 'customer' AND ${day10('u."createdAt"')} = ?`,
+    scope.salonId,
     date,
   );
 
@@ -192,12 +199,28 @@ export async function revenueReport(scope: ScopeFilter, from: string, to: string
   const discounts = records.reduce((sum, r) => sum + r.discount, 0);
   const netCollected = records.reduce((sum, r) => sum + r.finalAmount, 0);
 
-  const refunds = await scalar<number>(
-    `SELECT COALESCE(SUM(amount),0) FROM refunds WHERE salonId = ? AND ${day10('"createdAt"')} BETWEEN ? AND ? AND status = 'processed'`,
-    scope.salonId,
-    from,
-    to,
-  );
+  let refunds = 0;
+  {
+    const refundRows = await all<DbRow>(
+      `SELECT r.amount, r.appointmentId, r.paymentOrderId,
+              COALESCE(r.appointmentId, (SELECT po.referenceId FROM payment_orders po WHERE po.id = r.paymentOrderId)) AS effectiveAppointmentId
+         FROM refunds r
+        WHERE r.salonId = ? AND ${day10('r."createdAt"')} BETWEEN ? AND ? AND r.status = 'processed'`,
+      scope.salonId,
+      from,
+      to,
+    );
+    if (scope.branchIds === undefined) {
+      refunds = refundRows.reduce((sum, r) => sum + r.amount, 0);
+    } else if (scope.branchIds.length > 0) {
+      const branches = new Set(scope.branchIds);
+      for (const r of refundRows) {
+        if (!r.effectiveAppointmentId) continue;
+        const appt = await one<{ branchId: string }>('SELECT branchId FROM appointments WHERE id = ? AND salonId = ?', r.effectiveAppointmentId, scope.salonId);
+        if (appt && branches.has(appt.branchId)) refunds += r.amount;
+      }
+    }
+  }
 
   const recharges = await all<DbRow>(
     `SELECT * FROM payment_orders WHERE salonId = ? AND status = 'paid' AND ${day10('"verifiedAt"')} BETWEEN ? AND ?`,
@@ -262,10 +285,12 @@ export async function revenueReport(scope: ScopeFilter, from: string, to: string
     seriesMap.set(day, entry);
   }
 
+  const outstandingClause = branchClause('a', scope.branchIds);
   const outstanding = await scalar<number>(
-    `SELECT COALESCE(SUM(totalAmount - paidAmount),0) FROM appointments
-      WHERE salonId = ? AND status = 'completed' AND paymentStatus <> 'paid'`,
+    `SELECT COALESCE(SUM(a.totalAmount - a.paidAmount),0) FROM appointments a
+      WHERE a.salonId = ? AND a.status = 'completed' AND a.paymentStatus <> 'paid'${outstandingClause.sql}`,
     scope.salonId,
+    ...outstandingClause.params,
   );
 
   return {
@@ -395,7 +420,7 @@ async function customerProfileFromRow(salonId: string, row: DbRow): Promise<Cust
     totalCompletedSpend: row.totalCompletedSpend ?? 0,
     averageSpend: row.totalVisits ? Math.round((row.totalCompletedSpend ?? 0) / row.totalVisits) : 0,
     preferredServices: parseJson<string[]>(row.preferredServices, []),
-    marketingConsent: row.marketingConsent === null || row.marketingConsent === undefined ? true : !!row.marketingConsent,
+    marketingConsent: row.marketingConsent === 1 || row.marketingConsent === true,
     birthday: row.birthday ?? null,
     wallet,
     successfulReferrals: await scalar<number>(
@@ -411,8 +436,10 @@ export async function customerProfile(salonId: string, customerId: string): Prom
   const row = await one<DbRow>(
     `SELECT u.id, u.name, u.phone, u.createdAt,
             p.lastVisitAt, p.totalVisits, p.totalCompletedSpend, p.preferredServices, p.marketingConsent, p.birthday
-       FROM users u LEFT JOIN customer_profiles p ON p.customerId = u.id
-      WHERE u.id = ?`,
+       FROM users u
+       JOIN customer_profiles p ON p.customerId = u.id AND p.salonId = ?
+      WHERE u.id = ? AND u.role = 'customer'`,
+    salonId,
     customerId,
   );
   return row ? customerProfileFromRow(salonId, row) : null;
@@ -429,10 +456,12 @@ export async function retentionReport(scope: ScopeFilter): Promise<RetentionRepo
       `SELECT COUNT(DISTINCT u.id) FROM users u
         JOIN service_records sr ON sr.customerId = u.id AND sr.salonId = ?${s.sql}
        WHERE u.role = 'customer'
-         AND sr.completedAt = (SELECT MAX(sr2.completedAt) FROM service_records sr2 WHERE sr2.customerId = u.id)
+         AND sr.completedAt = (SELECT MAX(sr2.completedAt) FROM service_records sr2
+                                WHERE sr2.customerId = u.id AND sr2.salonId = ?)
          AND EXTRACT(EPOCH FROM (NOW() - (sr."completedAt")::timestamptz)) / 86400 > ?`,
       scope.salonId,
       ...s.params,
+      scope.salonId,
       days,
     );
 
@@ -440,34 +469,48 @@ export async function retentionReport(scope: ScopeFilter): Promise<RetentionRepo
     `SELECT srv.name AS name, COUNT(*) AS count
        FROM service_records sr
        CROSS JOIN LATERAL jsonb_array_elements(sr."servicesJson"::jsonb) AS je(value)
-       JOIN services srv ON srv.id = je.value->>'serviceId'
-      WHERE sr.salonId = ?
+       JOIN services srv ON srv.id = je.value->>'serviceId' AND srv.salonId = sr.salonId
+      WHERE sr.salonId = ?${s.sql}
       GROUP BY srv.id ORDER BY COUNT(*) DESC LIMIT 8`,
     scope.salonId,
+    ...s.params,
   );
 
   const totalCustomers = await scalar<number>(
-    `SELECT COUNT(DISTINCT sr.customerId) FROM service_records sr WHERE sr.salonId = ?`,
+    `SELECT COUNT(DISTINCT sr.customerId) FROM service_records sr WHERE sr.salonId = ?${s.sql}`,
     scope.salonId,
+    ...s.params,
   );
   const repeatCustomers = await scalar<number>(
-    `SELECT COUNT(*) FROM (SELECT sr.customerId FROM service_records sr WHERE sr.salonId = ? GROUP BY sr.customerId HAVING COUNT(*) > 1) AS repeaters`,
+    `SELECT COUNT(*) FROM (SELECT sr.customerId FROM service_records sr WHERE sr.salonId = ?${s.sql} GROUP BY sr.customerId HAVING COUNT(*) > 1) AS repeaters`,
     scope.salonId,
+    ...s.params,
   );
   const avg = await scalar<number>(
-    'SELECT COALESCE(AVG(finalAmount),0) FROM service_records WHERE salonId = ?',
+    `SELECT COALESCE(AVG(sr.finalAmount),0) FROM service_records sr WHERE sr.salonId = ?${s.sql}`,
     scope.salonId,
+    ...s.params,
   );
 
+  const notificationBranchFilter =
+    scope.branchIds === undefined
+      ? { sql: '', params: [] as string[] }
+      : scope.branchIds.length === 0
+        ? { sql: ' AND 1=0', params: [] as string[] }
+        : {
+            sql: ` AND EXISTS (SELECT 1 FROM service_records srx WHERE srx.customerId = n.customerId AND srx.salonId = n.salonId AND srx.branchId IN (${scope.branchIds.map(() => '?').join(',')}))`,
+            params: scope.branchIds as string[],
+          };
   const conversions = await all<DbRow>(
     `SELECT n.stage,
             COUNT(*) AS sent,
-            SUM(CASE WHEN EXISTS (SELECT 1 FROM appointments a WHERE a.customerId = n.customerId AND a.createdAt > n.scheduledAt)
+            SUM(CASE WHEN EXISTS (SELECT 1 FROM appointments a WHERE a.customerId = n.customerId AND a.salonId = n.salonId AND a.createdAt > n.scheduledAt)
                 THEN 1 ELSE 0 END) AS booked
        FROM notifications n
-      WHERE n.salonId = ? AND n.stage <> 'transactional'
+      WHERE n.salonId = ? AND n.stage <> 'transactional'${notificationBranchFilter.sql}
       GROUP BY n.stage`,
     scope.salonId,
+    ...notificationBranchFilter.params,
   );
 
   return {

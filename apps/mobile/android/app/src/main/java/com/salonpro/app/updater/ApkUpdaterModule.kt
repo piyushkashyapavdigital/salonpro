@@ -85,13 +85,14 @@ class ApkUpdaterModule(private val reactContext: ReactApplicationContext) :
   /**
    * Downloads [url] to the app cache and opens the installer.
    *
-   * [expectedSha256] is GitHub's `sha256:...` asset digest when the release API
-   * provides one; pass null to skip the checksum. Installation is never silent:
-   * the promise resolves as soon as Android's installer is on screen.
+   * [expectedSha256] is the release asset's `sha256:...` digest and is required:
+   * a missing or malformed checksum fails closed before downloading. Installation
+   * is never silent: the promise resolves as soon as Android's installer is on
+   * screen.
    */
   @ReactMethod
   fun downloadAndInstall(url: String, fileName: String, expectedSha256: String?, promise: Promise) {
-    if (expectedSha256.isNullOrBlank() || !EXPECTED_SHA256.matches(expectedSha256.trim().removePrefix("sha256:"))) {
+    if (normalizeSha256(expectedSha256) == null) {
       promise.reject("checksum_missing", "This update has no valid SHA-256 checksum, so it was not downloaded.")
       return
     }
@@ -215,12 +216,15 @@ class ApkUpdaterModule(private val reactContext: ReactApplicationContext) :
     }
   }
 
+  private fun normalizeSha256(raw: String?): String? {
+    val hex = raw?.trim()?.removePrefix("sha256:")?.lowercase().orEmpty()
+    return if (EXPECTED_SHA256.matches(hex)) hex else null
+  }
+
   @Suppress("DEPRECATION")
   private fun verify(file: File, expectedSha256: String?) {
-    val expected = expectedSha256?.trim()?.removePrefix("sha256:")?.lowercase().orEmpty()
-    if (!EXPECTED_SHA256.matches(expected)) {
-      throw IOException("This update has no valid SHA-256 checksum. Please try again later.")
-    }
+    val expected = normalizeSha256(expectedSha256)
+      ?: throw IOException("This update has no valid SHA-256 checksum. Please try again later.")
     val actual = sha256(file)
     if (actual != expected) {
       throw IOException("The update failed its checksum check. Please download it again.")

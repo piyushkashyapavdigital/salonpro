@@ -11,6 +11,7 @@ import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from '../../shared/components';
 import { customer, payments } from '../../shared/endpoints';
+import { isLocalMode } from '../../shared/api';
 import { startCheckout } from '../../shared/checkout';
 import { errorMessage, useAsync } from '../../shared/hooks';
 import { useAuth } from '../../shared/auth';
@@ -143,7 +144,7 @@ export function WalletScreen() {
                     </Text>
                   </View>
                   <Button
-                    label={busyOffer === offer.id ? 'Opening…' : `Add ${formatMoney(offer.totalValue)}`}
+                    label={busyOffer === offer.id ? 'Adding…' : `Pay ${formatMoney(offer.payAmount)}`}
                     size="sm"
                     onPress={() =>
                       void recharge({
@@ -242,8 +243,9 @@ export function WalletScreen() {
           )}
 
           <Text style={styles.footnote}>
-            Balances are derived from an append-only ledger on the server: every line above is a recorded movement, never
-            an edited number.
+            {isLocalMode()
+              ? 'Balances are worked out from the wallet records saved on this phone: every line above is a recorded movement, never an edited number.'
+              : 'Balances are derived from an append-only ledger on the server: every line above is a recorded movement, never an edited number.'}
           </Text>
         </View>
       </ScrollView>

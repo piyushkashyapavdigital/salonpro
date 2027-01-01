@@ -513,6 +513,7 @@ CREATE TABLE IF NOT EXISTS appointments (
   notes TEXT,
   createdBy TEXT,
   idempotencyKey TEXT UNIQUE,
+  idempotencyFingerprint TEXT,
   cancelledReason TEXT,
   createdAt TEXT NOT NULL,
   updatedAt TEXT NOT NULL
@@ -521,6 +522,7 @@ CREATE INDEX IF NOT EXISTS idx_appt_branch_date ON appointments(branchId, date, 
 CREATE INDEX IF NOT EXISTS idx_appt_customer ON appointments(customerId, date DESC);
 CREATE INDEX IF NOT EXISTS idx_appt_staff ON appointments(staffId, date);
 CREATE INDEX IF NOT EXISTS idx_appt_status ON appointments(status, date DESC);
+ALTER TABLE appointments ADD COLUMN IF NOT EXISTS idempotencyFingerprint TEXT;
 
 CREATE TABLE IF NOT EXISTS customer_profiles (
   customerId TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
@@ -529,12 +531,13 @@ CREATE TABLE IF NOT EXISTS customer_profiles (
   totalVisits INTEGER NOT NULL DEFAULT 0,
   totalCompletedSpend INTEGER NOT NULL DEFAULT 0,
   preferredServices TEXT NOT NULL DEFAULT '[]',
-  marketingConsent INTEGER NOT NULL DEFAULT 1,
+  marketingConsent INTEGER NOT NULL DEFAULT 0,
   birthday TEXT,
   referredByCode TEXT,
   referralToken TEXT,
   createdAt TEXT NOT NULL
 );
+ALTER TABLE customer_profiles ALTER COLUMN marketingConsent SET DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_profiles_lastvisit ON customer_profiles(lastVisitAt);
 CREATE INDEX IF NOT EXISTS idx_profiles_spend ON customer_profiles(totalCompletedSpend DESC);
 
@@ -594,8 +597,10 @@ CREATE TABLE IF NOT EXISTS payment_orders (
   signature TEXT,
   verifiedAt TEXT,
   idempotencyKey TEXT UNIQUE,
+  idempotencyFingerprint TEXT,
   createdAt TEXT NOT NULL
 );
+ALTER TABLE payment_orders ADD COLUMN IF NOT EXISTS idempotencyFingerprint TEXT;
 CREATE INDEX IF NOT EXISTS idx_orders_customer ON payment_orders(customerId, createdAt DESC);
 CREATE INDEX IF NOT EXISTS idx_orders_status ON payment_orders(status);
 
@@ -620,8 +625,13 @@ CREATE TABLE IF NOT EXISTS refunds (
   status TEXT NOT NULL DEFAULT 'processed',
   actorId TEXT NOT NULL,
   walletTransactionId TEXT,
+  idempotencyKey TEXT,
+  providerRefundId TEXT,
   createdAt TEXT NOT NULL
 );
+ALTER TABLE refunds ADD COLUMN IF NOT EXISTS idempotencyKey TEXT;
+ALTER TABLE refunds ADD COLUMN IF NOT EXISTS providerRefundId TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_refunds_idem ON refunds(idempotencyKey) WHERE idempotencyKey IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS referral_codes (
   id TEXT PRIMARY KEY,
@@ -668,13 +678,16 @@ CREATE INDEX IF NOT EXISTS idx_rewards_customer ON reward_transactions(customerI
 
 CREATE TABLE IF NOT EXISTS notification_preferences (
   customerId TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
-  whatsappConsent INTEGER NOT NULL DEFAULT 1,
-  pushEnabled INTEGER NOT NULL DEFAULT 1,
-  promotionalConsent INTEGER NOT NULL DEFAULT 1,
+  whatsappConsent INTEGER NOT NULL DEFAULT 0,
+  pushEnabled INTEGER NOT NULL DEFAULT 0,
+  promotionalConsent INTEGER NOT NULL DEFAULT 0,
   quietHoursStart TEXT NOT NULL DEFAULT '21:00',
   quietHoursEnd TEXT NOT NULL DEFAULT '09:00',
   updatedAt TEXT NOT NULL
 );
+ALTER TABLE notification_preferences ALTER COLUMN whatsappConsent SET DEFAULT 0;
+ALTER TABLE notification_preferences ALTER COLUMN pushEnabled SET DEFAULT 0;
+ALTER TABLE notification_preferences ALTER COLUMN promotionalConsent SET DEFAULT 0;
 
 CREATE TABLE IF NOT EXISTS notifications (
   id TEXT PRIMARY KEY,
@@ -786,6 +799,7 @@ CREATE TABLE IF NOT EXISTS salon_reviews (
   customerName TEXT,
   customerPhone TEXT,
   googleRedirected INTEGER NOT NULL DEFAULT 0,
+  verified INTEGER NOT NULL DEFAULT 0,
   source TEXT NOT NULL DEFAULT 'hosted_review',
   userAgent TEXT,
   ip TEXT,
@@ -793,6 +807,7 @@ CREATE TABLE IF NOT EXISTS salon_reviews (
 );
 ALTER TABLE salon_reviews ADD COLUMN IF NOT EXISTS customerId TEXT REFERENCES users(id) ON DELETE SET NULL;
 ALTER TABLE salon_reviews ADD COLUMN IF NOT EXISTS appointmentId TEXT REFERENCES appointments(id) ON DELETE SET NULL;
+ALTER TABLE salon_reviews ADD COLUMN IF NOT EXISTS verified INTEGER NOT NULL DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_reviews_salon ON salon_reviews(salonId, createdAt DESC);
 CREATE INDEX IF NOT EXISTS idx_reviews_rating ON salon_reviews(salonId, rating);
 CREATE INDEX IF NOT EXISTS idx_reviews_customer ON salon_reviews(customerId);
@@ -804,12 +819,15 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   action TEXT NOT NULL,
   entityType TEXT NOT NULL,
   entityId TEXT NOT NULL,
+  salonId TEXT,
   meta TEXT,
   ip TEXT,
   timestamp TEXT NOT NULL
 );
+ALTER TABLE audit_logs ADD COLUMN IF NOT EXISTS salonId TEXT;
 CREATE INDEX IF NOT EXISTS idx_audit_time ON audit_logs(timestamp DESC);
 CREATE INDEX IF NOT EXISTS idx_audit_entity ON audit_logs(entityType, entityId);
+CREATE INDEX IF NOT EXISTS idx_audit_salon ON audit_logs(salonId, timestamp DESC);
 
 CREATE TABLE IF NOT EXISTS data_requests (
   id TEXT PRIMARY KEY,
@@ -831,7 +849,7 @@ CREATE TABLE IF NOT EXISTS app_meta (
  * Bump when `SCHEMA` changes. `ensureSchema()` compares it with what the
  * database reports and only then runs the migrations.
  */
-export const SCHEMA_VERSION = '4';
+export const SCHEMA_VERSION = '8';
 
 /**
  * Create the schema if this database has never seen it.

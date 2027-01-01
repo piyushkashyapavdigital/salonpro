@@ -6,7 +6,7 @@
  * simulated signature), and the *server* verifies the signature before anything
  * is marked paid. If verification fails, the app says the payment failed.
  */
-import { ApiError } from './api';
+import { ApiError, isLocalMode } from './api';
 import { payments } from './endpoints';
 import type { CreateOrderResponse } from './types';
 
@@ -56,7 +56,9 @@ export async function startCheckout(
         });
         return {
           status: 'paid',
-          message: 'Simulated payment verified by the server. No money moved — this server has no Razorpay keys.',
+          message: isLocalMode()
+            ? 'Saved on this phone. No real money moved.'
+            : 'Simulated payment verified by the server. No money moved — this server has no Razorpay keys.',
         };
       } catch (err) {
         return { status: 'failed', message: err instanceof ApiError ? err.message : 'Verification failed.' };
@@ -64,7 +66,7 @@ export async function startCheckout(
     }
     try {
       await payments.simulate({ razorpayOrderId: checkout.orderId });
-      return { status: 'paid', message: 'Simulated payment recorded. No money moved.' };
+      return { status: 'paid', message: isLocalMode() ? 'Saved on this phone. No real money moved.' : 'Simulated payment recorded. No money moved.' };
     } catch (err) {
       return { status: 'failed', message: err instanceof ApiError ? err.message : 'Simulation failed.' };
     }

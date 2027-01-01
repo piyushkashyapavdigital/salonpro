@@ -11,7 +11,7 @@ import type {
 } from '@salonpro/shared';
 import { minutesToTime, timeToMinutes } from '@salonpro/shared';
 import { all, one, parseJson, run, scalar, tx } from '../db';
-import { badRequest, conflict, notFound } from '../lib/http';
+import { badRequest, conflict, forbidden, notFound } from '../lib/http';
 import { assertBranchAccess, audit } from '../auth';
 import type { SessionUser } from '@salonpro/shared';
 import { isFree, pickAvailableStaff } from './availability';
@@ -124,6 +124,34 @@ export function toCoupon(row: DbRow): Coupon {
 /* Appointments                                                        */
 /* ------------------------------------------------------------------ */
 
+function bookingFingerprint(args: CreateBookingArgs): string {
+  return JSON.stringify({
+    salonId: args.salonId,
+    branchId: args.branchId,
+    customerId: args.customerId,
+    staffId: args.staffId ?? null,
+    serviceIds: [...new Set(args.serviceIds)].sort(),
+    date: args.date,
+    startTime: args.startTime,
+    couponCode: args.couponCode ?? null,
+    paymentPreference: args.paymentPreference,
+  });
+}
+
+const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{8,80}$/;
+
+export function assertSlotNotInPast(date: string, startMinutes: number) {
+  const now = new Date();
+  const today = now.toISOString().slice(0, 10);
+  if (date < today) throw badRequest('That date has already passed.');
+  if (date === today) {
+    /* Compare against the same clock the date above came from (UTC), so a
+     * server in any local timezone never accepts a slot that already passed. */
+    const nowMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
+    if (startMinutes < nowMinutes) throw badRequest('That time has already passed. Choose a later slot.');
+  }
+}
+
 export interface CreateBookingArgs {
   auth: SessionUser;
   salonId: string;
@@ -148,13 +176,28 @@ export function createBooking(args: CreateBookingArgs): Promise<{ appointment: A
     );
 
     /* Idempotent replay: identical key returns the same appointment. Keys are
-     * scoped to the customer so one caller's key can never read or replay
-     * another customer's booking. */
-    const idempotencyKey = args.idempotencyKey ? `${args.customerId}:${args.idempotencyKey}` : null;
+     * scoped to (salon, customer, purpose) so one caller's key can never read
+     * or replay another customer's booking, and the request fingerprint must
+     * match the original request. */
+    const rawKey = args.idempotencyKey ?? null;
+    if (rawKey !== null && !IDEMPOTENCY_KEY_RE.test(rawKey)) {
+      throw badRequest('Idempotency keys must be 8-80 characters of letters, digits, dot, underscore, colon or hyphen.');
+    }
+    const idempotencyKey = rawKey ? `${args.salonId}:${args.customerId}:booking:${rawKey}` : null;
+    const fingerprint = bookingFingerprint(args);
     if (idempotencyKey) {
       const existing = await one<DbRow>('SELECT * FROM appointments WHERE idempotencyKey = ?', idempotencyKey);
       if (existing) {
-        return { appointment: await hydrateAppointment(existing), walletDebit: existing.paidAmount };
+        if (existing.idempotencyFingerprint && existing.idempotencyFingerprint !== fingerprint) {
+          throw conflict('That idempotency key was already used for a different booking.');
+        }
+        const spend = await all<{ amount: number }>(
+          "SELECT amount FROM wallet_transactions WHERE referenceId = ? AND salonId = ? AND type = 'spend' AND status = 'posted'",
+          existing.id,
+          args.salonId,
+        );
+        const walletDebit = spend.reduce((sum, row) => sum + Math.abs(row.amount), 0);
+        return { appointment: await hydrateAppointment(existing), walletDebit };
       }
     }
 
@@ -166,9 +209,12 @@ export function createBooking(args: CreateBookingArgs): Promise<{ appointment: A
     const duration = totalDuration(services);
     const start = timeToMinutes(args.startTime);
     const end = start + duration;
+    assertSlotNotInPast(args.date, start);
 
     /* ---- concurrency-safe conflict check (inside the transaction) ---- */
-    const staffId = await pickAvailableStaff(args.branchId, args.date, start, end, args.staffId ?? null);
+    const staffId = await pickAvailableStaff(args.branchId, args.date, start, end, args.staffId ?? null, {
+      salonId: args.salonId,
+    });
     if (!staffId) {
       throw conflict('That time slot was just taken. Please choose another slot.', {
         code: 'slot_unavailable',
@@ -196,8 +242,8 @@ export function createBooking(args: CreateBookingArgs): Promise<{ appointment: A
       `INSERT INTO appointments
         (id, salonId, branchId, customerId, staffId, servicesJson, date, startTime, endTime, durationMinutes,
          status, bookingSource, referralId, couponCode, subtotal, discount, totalAmount, paidAmount,
-         paymentStatus, paymentMethod, notes, createdBy, idempotencyKey, createdAt, updatedAt)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+         paymentStatus, paymentMethod, notes, createdBy, idempotencyKey, idempotencyFingerprint, createdAt, updatedAt)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       id,
       args.salonId,
       args.branchId,
@@ -221,6 +267,7 @@ export function createBooking(args: CreateBookingArgs): Promise<{ appointment: A
       args.notes ?? null,
       args.auth.id,
       idempotencyKey,
+      fingerprint,
       now,
       now,
     );
@@ -274,7 +321,7 @@ export function createBooking(args: CreateBookingArgs): Promise<{ appointment: A
       staffId,
       total,
       source: args.bookingSource,
-    });
+    }, undefined, args.salonId);
 
     const created = (await one<DbRow>('SELECT * FROM appointments WHERE id = ?', id))!;
     return { appointment: await hydrateAppointment(created), walletDebit };
@@ -347,6 +394,8 @@ export interface StatusChangeArgs {
   status: AppointmentStatus;
   reason?: string;
   paymentMethod?: PaymentMethod;
+  /** Explicit tenant context when called from an admin route. */
+  salonId?: string;
 }
 
 /**
@@ -358,6 +407,8 @@ export function changeStatus(args: StatusChangeArgs): Promise<Appointment> {
   return tx(async () => {
     const appt = await one<DbRow>('SELECT * FROM appointments WHERE id = ?', args.appointmentId);
     if (!appt) throw notFound('Appointment not found.');
+    if (args.salonId && appt.salonId !== args.salonId) throw notFound('Appointment not found.');
+    if (args.auth.role !== 'super_admin' && args.auth.salonId && appt.salonId !== args.auth.salonId) throw forbidden();
     assertBranchAccess(args.auth, appt.branchId);
     assertTransition(appt.status as AppointmentStatus, args.status);
 
@@ -369,10 +420,28 @@ export function changeStatus(args: StatusChangeArgs): Promise<Appointment> {
     if (args.status === 'completed') {
       const services = parseJson<AppointmentService[]>(appt.servicesJson, []);
       const method: PaymentMethod = args.paymentMethod ?? appt.paymentMethod ?? 'pay_at_salon';
-      const due = appt.totalAmount - appt.paidAmount;
-      let walletAmount = appt.paymentMethod === 'wallet' ? appt.paidAmount : 0;
+
+      /* Derive what has actually been collected from the ledger and verified
+       * payment orders — never from the mutable appointment row alone. */
+      const walletSpend = await all<{ amount: number }>(
+        "SELECT amount FROM wallet_transactions WHERE referenceId = ? AND salonId = ? AND type = 'spend' AND status = 'posted'",
+        appt.id,
+        appt.salonId,
+      );
+      const walletCollected = walletSpend.reduce((sum, row) => sum + Math.abs(row.amount), 0);
+      const paidOrders = await all<{ amountPaid: number }>(
+        "SELECT amountPaid FROM payment_orders WHERE salonId = ? AND purpose = 'appointment' AND referenceId = ? AND status = 'paid'",
+        appt.salonId,
+        appt.id,
+      );
+      const onlineCollected = paidOrders.reduce(
+        (sum, row) => sum + Math.max(0, Number(row.amountPaid) || 0),
+        0,
+      );
+      const due = Math.max(0, appt.totalAmount - walletCollected - onlineCollected);
+      let walletAmount = walletCollected;
+      const onlineAmount = Math.min(appt.totalAmount, onlineCollected);
       let cashAmount = 0;
-      let onlineAmount = appt.paymentMethod === 'online' ? appt.paidAmount : 0;
 
       if (due > 0 && method === 'wallet') {
         const w = await walletService.getOrCreateWallet(appt.salonId, appt.customerId);
@@ -396,7 +465,7 @@ export function changeStatus(args: StatusChangeArgs): Promise<Appointment> {
         throw badRequest('An online balance must be paid through the payment checkout before completion. Collect it as cash or wallet instead.');
       }
 
-      const paidAmount = appt.totalAmount;
+      const paidAmount = Math.min(appt.totalAmount, walletAmount + onlineAmount + cashAmount);
 
       await run(
         `INSERT INTO service_records
@@ -502,8 +571,9 @@ export function changeStatus(args: StatusChangeArgs): Promise<Appointment> {
       await referralService.qualifyForAppointment(appt.id);
       await audit(args.auth.id, 'appointment.complete', 'appointment', appt.id, {
         finalAmount: appt.totalAmount,
+        paidAmount,
         method,
-      });
+      }, undefined, appt.salonId);
     } else {
       await run(
         'UPDATE appointments SET status = ?, cancelledReason = COALESCE(?, cancelledReason), updatedAt = ? WHERE id = ?',
@@ -544,7 +614,7 @@ export function changeStatus(args: StatusChangeArgs): Promise<Appointment> {
       }
       await audit(args.auth.id, `appointment.${args.status}`, 'appointment', appt.id, {
         reason: args.reason ?? null,
-      });
+      }, undefined, appt.salonId);
     }
 
     return await hydrateAppointment((await one<DbRow>('SELECT * FROM appointments WHERE id = ?', appt.id))!);
@@ -570,7 +640,9 @@ export interface AppointmentQuery {
 export async function listAppointments(q: AppointmentQuery): Promise<Appointment[]> {
   const clauses = ['a.salonId = ?'];
   const params: (string | number)[] = [q.salonId];
-  if (q.branchIds && q.branchIds.length) {
+  if (q.branchIds !== undefined) {
+    /* An empty branch scope means "no branches" — never "all branches". */
+    if (q.branchIds.length === 0) return [];
     clauses.push(`a.branchId IN (${q.branchIds.map(() => '?').join(',')})`);
     params.push(...q.branchIds);
   }

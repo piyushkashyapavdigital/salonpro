@@ -15,7 +15,13 @@ export const bookingCreateSchema = z.object({
   paymentPreference: z.enum(['wallet', 'online', 'pay_at_salon']).optional(),
   bookingSource: z.enum(['app', 'walk_in', 'referral', 'admin']).optional(),
   referralToken: z.string().max(400).optional().nullable(),
-  idempotencyKey: z.string().max(120).optional().nullable(),
+  idempotencyKey: z
+    .string()
+    .min(8, 'Idempotency keys must be at least 8 characters.')
+    .max(80)
+    .regex(/^[A-Za-z0-9._:-]+$/, 'Idempotency keys may only contain letters, digits, dot, underscore, colon and hyphen.')
+    .optional()
+    .nullable(),
   customerId: z.string().optional(),
 });
 
@@ -34,10 +40,17 @@ export const serviceSchema = z.object({
 
 export const roleSchema = z.enum(ROLES);
 
+/**
+ * Roles a salon workspace may assign through the user/staff management APIs.
+ * Platform admin and salon ownership are elevated roles and can never be
+ * granted by a tenant route.
+ */
+export const ASSIGNABLE_ROLES = ['salon_staff', 'receptionist', 'branch_manager'] as const;
+
 export const userUpdateSchema = z.object({
   name: z.string().trim().min(2).max(80).optional(),
   email: z.string().email().nullable().optional(),
-  role: roleSchema.optional(),
+  role: z.enum(ASSIGNABLE_ROLES).optional(),
   status: z.enum(['active', 'invited', 'deactivated']).optional(),
 });
 
@@ -70,7 +83,7 @@ export const staffSchema = z.object({
   phone: z.string().optional(),
   branchId: z.string().min(1).optional(),
   designation: z.string().trim().min(2).max(60).optional(),
-  role: z.enum(['salon_staff', 'receptionist', 'branch_manager', 'salon_owner']).optional(),
+  role: z.enum(ASSIGNABLE_ROLES).optional(),
   workingHours: z.record(z.object({ off: z.boolean(), start: timeSchema, end: timeSchema })).optional(),
   commissionRules: z.object({ serviceBps: z.number().int().min(0).max(10000), productBps: z.number().int().min(0).max(10000) }).optional(),
   status: z.enum(['active', 'inactive']).optional(),

@@ -51,10 +51,13 @@ export async function ensureReferralCode(salonId: string, customerId: string) {
  * A time-limited, signed attribution token. The referrer's code is never taken
  * from editable front-end state alone — the token is signed server-side.
  */
+/** Purpose-specific key derived from the session secret (domain separation). */
+const REFERRAL_HMAC_KEY = crypto.createHmac('sha256', env.sessionSecret).update('salonpro:referral-token:v1').digest();
+
 export function createAttributionToken(code: string, ttlDays = 30) {
   const expires = Date.now() + ttlDays * 86400000;
   const payload = `${code}.${expires}`;
-  const sig = crypto.createHmac('sha256', env.sessionSecret).update(payload).digest('base64url');
+  const sig = crypto.createHmac('sha256', REFERRAL_HMAC_KEY).update(payload).digest('base64url');
   return Buffer.from(payload).toString('base64url') + '.' + sig;
 }
 
@@ -63,7 +66,7 @@ export function verifyAttributionToken(token: string): { code: string; expires: 
     const [payloadB64, sig] = token.split('.');
     if (!payloadB64 || !sig) return null;
     const payload = Buffer.from(payloadB64, 'base64url').toString('utf8');
-    const expected = crypto.createHmac('sha256', env.sessionSecret).update(payload).digest('base64url');
+    const expected = crypto.createHmac('sha256', REFERRAL_HMAC_KEY).update(payload).digest('base64url');
     if (expected.length !== sig.length) return null;
     if (!crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(sig))) return null;
     const [code, expiresRaw] = payload.split('.');

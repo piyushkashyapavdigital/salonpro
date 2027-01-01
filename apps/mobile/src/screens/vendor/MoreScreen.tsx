@@ -6,7 +6,7 @@
  * screen that will only answer 403.
  */
 import React from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
@@ -29,6 +29,12 @@ export function MoreScreen() {
 
   const permissions = user?.permissions ?? [];
   const can = (permission: Permission) => permissions.includes(permission);
+
+  const confirmSignOut = () =>
+    Alert.alert('Sign out?', 'You will need your mobile number to sign back in.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
+    ]);
 
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
@@ -93,7 +99,7 @@ export function MoreScreen() {
             <MenuRow icon="settings" label="Salon settings" hint="Salon details, branches, users & roles" onPress={() => navigation.navigate('Settings')} />
           ) : null}
           {can('salon.settings.manage') ? (
-            <MenuRow icon="add-business" label="Add salon" hint="Create another salon on this phone" onPress={() => navigation.navigate('AddSalon')} />
+            <MenuRow icon="add-business" label="Add salon" hint="Create a salon and its owner login" onPress={() => navigation.navigate('AddSalon')} />
           ) : null}
         </Card>
 
@@ -120,12 +126,12 @@ export function MoreScreen() {
             <Row label="Branches" value={me.data.branches.filter((branch) => branch.status === 'active').map((branch) => branch.name).join(', ')} />
           ) : null}
           <Row label="Wallet liability" value="See Money → Wallet ledger" />
-          <Button label="Sign out" variant="secondary" onPress={() => void signOut()} style={{ marginTop: space(3) }} />
+          <Button label="Sign out" variant="secondary" onPress={confirmSignOut} style={{ marginTop: space(3) }} />
         </Card>
 
         <Text style={styles.footnote}>
-          Turn Guide mode on to see a step-by-step tour of every screen. Without a server address, everything is saved on
-          this phone; messages (SMS, WhatsApp) are not sent and no real money is charged.
+          Guide mode shows a step-by-step tour of every screen. Without a server address, everything is saved on this phone;
+          messages (SMS, WhatsApp) are not sent and no real money is charged.
         </Text>
       </ScrollView>
     </SafeAreaView>

@@ -39,15 +39,34 @@ export function ServerCard({ onSaved }: { onSaved?: () => void }) {
       setState({ tone: 'error', message: 'Enter the server address first.' });
       return;
     }
+    let normalized: string;
+    try {
+      normalized = normalizeApiBase(candidate);
+    } catch (error) {
+      setState({
+        tone: 'error',
+        message: error instanceof Error ? error.message : 'Enter a valid server address.',
+      });
+      return;
+    }
     setBusy(true);
-    setState({ tone: 'info', message: `Checking ${normalizeApiBase(candidate)}…` });
+    setState({ tone: 'info', message: `Checking ${normalized}…` });
     const result = await checkApiBase(candidate);
     if (!result.ok) {
       setState({ tone: 'error', message: result.message });
       setBusy(false);
       return;
     }
-    await setApiBase(candidate);
+    try {
+      await setApiBase(candidate);
+    } catch (error) {
+      setBusy(false);
+      setState({
+        tone: 'error',
+        message: error instanceof Error ? error.message : 'That server address could not be saved.',
+      });
+      return;
+    }
     setBusy(false);
     setState({ tone: 'success', message: `${result.message} Saved.` });
     onSaved?.();
@@ -66,7 +85,7 @@ export function ServerCard({ onSaved }: { onSaved?: () => void }) {
       <Text style={styles.help}>
         The app works offline by default: all data stays on this phone. To use a salon server instead, enter its address —
         the address shown on the salon's computer (for example 192.168.1.34:4000) while the phone is on the same Wi-Fi, or
-        a hosted address like https://salon.example.com.
+        a hosted address like https://salon.example.com. Release builds require an https:// address.
       </Text>
 
       {SERVER_PRESETS.length > 0 ? (

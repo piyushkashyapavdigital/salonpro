@@ -22,7 +22,7 @@ export function OffersScreen() {
     setSheet({
       tone: 'info',
       title: 'Coupon code',
-      message: `${code}\n\nUse it at checkout in the booking screen — the discount is applied by the server.`,
+      message: `${code}\n\nUse it at checkout in the booking screen — the discount is applied when you book.`,
     });
   };
 

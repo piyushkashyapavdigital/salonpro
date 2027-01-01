@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { PaymentMethod, PaymentOrder, PaymentOrderStatus } from '@salonpro/shared';
 import { all, one, parseJson, run, tx } from '../db';
-import { badRequest, conflict, notFound } from '../lib/http';
+import { badRequest, conflict, HttpError, notFound } from '../lib/http';
 import { env, integrations } from '../env';
 import { DbRow } from '../lib/types';
 
@@ -21,8 +21,15 @@ import { DbRow } from '../lib/types';
 
 const DEV_SECRET = 'dev_razorpay_secret_not_for_production';
 
+/** Maximum caller-specified wallet top-up (₹50,000) to bound simulated/abuse exposure. */
+export const MAX_RECHARGE_AMOUNT = 5_000_000;
+
+const IDEMPOTENCY_KEY_RE = /^[A-Za-z0-9._:-]{8,80}$/;
+
 export function keyId(): string {
-  return env.razorpayKeyId || 'rzp_test_simulated';
+  if (env.razorpayKeyId) return env.razorpayKeyId;
+  if (env.nodeEnv === 'production') return '';
+  return 'rzp_test_simulated';
 }
 
 function keySecret(): string {
@@ -35,6 +42,15 @@ function keySecret(): string {
 }
 
 export const PAYMENT_MODE: PaymentOrder['mode'] = integrations.razorpayLive ? 'live' : 'simulated';
+
+/**
+ * Payment operations fail closed in production when live Razorpay keys (and the
+ * webhook secret) are not configured; simulated mode is only available in
+ * non-production environments.
+ */
+export function paymentsAvailable(): boolean {
+  return env.nodeEnv !== 'production' || integrations.razorpayLive;
+}
 
 /* ------------------------------------------------------------------ */
 /* Signature maths                                                     */
@@ -79,19 +95,42 @@ interface CreateOrderArgs {
 
 export function createOrder(args: CreateOrderArgs) {
   return tx(async () => {
-    /* Idempotency keys are scoped to the caller, so one customer's key can
-     * never replay or expose another customer's order. */
-    const scopedKey = args.idempotencyKey
-      ? `${args.salonId}:${args.customerId}:${args.idempotencyKey}`
-      : null;
+    if (!paymentsAvailable()) {
+      throw new HttpError(503, 'payments_unavailable', 'Payments are not configured on this server.');
+    }
+    if (args.amount < 100) throw badRequest('The minimum payment is \u20b91.');
+    if (args.purpose === 'wallet_recharge' && args.amount > MAX_RECHARGE_AMOUNT) {
+      throw badRequest(`Wallet recharge cannot exceed \u20b9${(MAX_RECHARGE_AMOUNT / 100).toLocaleString('en-IN')}.`);
+    }
+
+    /* Idempotency keys are scoped to (salon, customer, purpose) and bound to
+     * the request fingerprint, so one caller's key can never replay, expose or
+     * silently mutate another customer's order. */
+    const rawKey = args.idempotencyKey ?? null;
+    if (rawKey !== null && !IDEMPOTENCY_KEY_RE.test(rawKey)) {
+      throw badRequest('Idempotency keys must be 8-80 characters of letters, digits, dot, underscore, colon or hyphen.');
+    }
+    const scopedKey = rawKey ? `${args.salonId}:${args.customerId}:${args.purpose}:${rawKey}` : null;
+    const fingerprint = JSON.stringify({
+      salonId: args.salonId,
+      customerId: args.customerId,
+      amount: args.amount,
+      purpose: args.purpose,
+      referenceId: args.referenceId ?? null,
+      notes: args.notes ?? null,
+    });
     if (scopedKey) {
       const existing = await one<DbRow>(
         'SELECT * FROM payment_orders WHERE idempotencyKey = ?',
         scopedKey,
       );
-      if (existing) return existing;
+      if (existing) {
+        if (existing.idempotencyFingerprint && existing.idempotencyFingerprint !== fingerprint) {
+          throw conflict('That idempotency key was already used for a different payment request.');
+        }
+        return existing;
+      }
     }
-    if (args.amount < 100) throw badRequest('The minimum payment is \u20b91.');
 
     const razorpayOrderId = integrations.razorpayLive
       ? `order_pending_${crypto.randomUUID()}` // replaced after the live API call
@@ -99,8 +138,8 @@ export function createOrder(args: CreateOrderArgs) {
     const id = crypto.randomUUID();
     await run(
       `INSERT INTO payment_orders
-        (id, salonId, customerId, razorpayOrderId, amount, amountPaid, currency, purpose, status, mode, referenceId, receipt, notes, idempotencyKey, createdAt)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        (id, salonId, customerId, razorpayOrderId, amount, amountPaid, currency, purpose, status, mode, referenceId, receipt, notes, idempotencyKey, idempotencyFingerprint, createdAt)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       id,
       args.salonId,
       args.customerId,
@@ -115,6 +154,7 @@ export function createOrder(args: CreateOrderArgs) {
       args.receipt ?? null,
       args.notes ? JSON.stringify(args.notes) : null,
       scopedKey ?? `order_${id}`,
+      fingerprint,
       new Date().toISOString(),
     );
     return (await one<DbRow>('SELECT * FROM payment_orders WHERE id = ?', id))!;
@@ -240,6 +280,6 @@ export function publicConfig() {
     keyId: keyId(),
     configured: integrations.razorpayLive,
     webhookConfigured: integrations.razorpayWebhook,
-    simulationAllowed: env.allowPaymentSimulation && !integrations.razorpayLive,
+    simulationAllowed: env.nodeEnv !== 'production' && env.allowPaymentSimulation && !integrations.razorpayLive,
   };
 }

@@ -154,8 +154,8 @@ export async function runBootstrap(args: BootstrapArgs): Promise<boolean> {
     }
 
     await run(
-      'INSERT INTO audit_logs (id, actorId, action, entityType, entityId, meta, ip, timestamp) VALUES (?,?,?,?,?,?,?,?)',
-      crypto.randomUUID(), userId, 'salon.bootstrap', 'salon', salonId, JSON.stringify({ via: 'seed --bootstrap' }), null, nowIso,
+      'INSERT INTO audit_logs (id, actorId, action, entityType, entityId, salonId, meta, ip, timestamp) VALUES (?,?,?,?,?,?,?,?,?)',
+      crypto.randomUUID(), userId, 'salon.bootstrap', 'salon', salonId, salonId, JSON.stringify({ via: 'seed --bootstrap' }), null, nowIso,
     );
   });
 
@@ -619,8 +619,8 @@ async function seedCore() {
   }
 
   /* ---------------- audit trail sample ---------------- */
-  await run('INSERT INTO audit_logs (id, actorId, action, entityType, entityId, meta, ip, timestamp) VALUES (?,?,?,?,?,?,?,?)',
-    crypto.randomUUID(), ownerId, 'salon.seed', 'salon', salonId, JSON.stringify({ source: 'seeder' }), '127.0.0.1', iso(now));
+  await run('INSERT INTO audit_logs (id, actorId, action, entityType, entityId, salonId, meta, ip, timestamp) VALUES (?,?,?,?,?,?,?,?,?)',
+    crypto.randomUUID(), ownerId, 'salon.seed', 'salon', salonId, salonId, JSON.stringify({ source: 'seeder' }), '127.0.0.1', iso(now));
 
   void newId;
   void superAdminId;

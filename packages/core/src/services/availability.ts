@@ -70,7 +70,11 @@ export function overlaps(a: { start: number; end: number }, b: { start: number; 
   return a.start < b.end && b.start < a.end;
 }
 
-/** True when the interval is free for that staff member on that date. */
+/**
+ * True when the interval is free for that staff member on that date.
+ * Checks the branch opening hours/holidays as well as the stylist's own hours,
+ * breaks and existing blocking appointments.
+ */
 export async function isFree(
   staffId: string,
   date: string,
@@ -78,6 +82,14 @@ export async function isFree(
   end: number,
   excludeAppointmentId?: string,
 ): Promise<boolean> {
+  const staff = await one<{ branchId: string }>('SELECT branchId FROM staff WHERE id = ?', staffId);
+  if (!staff) return false;
+  if (await isHoliday(staff.branchId, date)) return false;
+  const hours = await branchDayHours(staff.branchId, date);
+  if (!hours || hours.closed) return false;
+  const open = timeToMinutes(hours.open);
+  const close = timeToMinutes(hours.close);
+  if (start < open || end > close) return false;
   const window = await staffWorkingWindow(staffId, date);
   if (!window) return false;
   if (start < window.start || end > window.end) return false;
@@ -155,19 +167,27 @@ export async function pickAvailableStaff(
   start: number,
   end: number,
   preferredStaffId?: string | null,
+  opts: { salonId?: string | null; excludeAppointmentId?: string } = {},
 ): Promise<string | null> {
   if (preferredStaffId) {
-    /* The preferred stylist must work in this branch and be active. */
-    const staff = await one<{ id: string }>(
-      "SELECT id FROM staff WHERE id = ? AND branchId = ? AND status = 'active'",
-      preferredStaffId,
-      branchId,
-    );
+    /* The preferred stylist must work in this branch/salon and be active. */
+    const staff = opts.salonId
+      ? await one<{ id: string }>(
+          "SELECT id FROM staff WHERE id = ? AND branchId = ? AND salonId = ? AND status = 'active'",
+          preferredStaffId,
+          branchId,
+          opts.salonId,
+        )
+      : await one<{ id: string }>(
+          "SELECT id FROM staff WHERE id = ? AND branchId = ? AND status = 'active'",
+          preferredStaffId,
+          branchId,
+        );
     if (!staff) return null;
-    return (await isFree(preferredStaffId, date, start, end)) ? preferredStaffId : null;
+    return (await isFree(preferredStaffId, date, start, end, opts.excludeAppointmentId)) ? preferredStaffId : null;
   }
   for (const staff of await staffForBranch(branchId)) {
-    if (await isFree(staff.id, date, start, end)) return staff.id;
+    if (await isFree(staff.id, date, start, end, opts.excludeAppointmentId)) return staff.id;
   }
   return null;
 }

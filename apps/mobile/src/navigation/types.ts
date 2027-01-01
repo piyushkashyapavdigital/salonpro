@@ -47,7 +47,7 @@ export type AddSalonParams = { ownerName?: string; ownerPhone?: string } | undef
 
 export type AuthStackParamList = {
   SignIn: undefined;
-  AddSalon: AddSalonParams;
+  AddSalonAuth: AddSalonParams;
   ServerSettings: undefined;
 };
 

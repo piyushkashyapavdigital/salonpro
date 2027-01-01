@@ -28,15 +28,30 @@ import { REFUND_POLICY } from './lib/policy';
  * Origins allowed to call the API from a browser context.
  *
  * The native apps don't send an `Origin` header, so CORS is a no-op for them;
- * this allow-list is for local tooling and any future web surface. `WEB_ORIGIN`
- * is appended at request time.
+ * this allow-list is for local tooling and the hosted web surface. Localhost
+ * helpers are development-only and never included in a production allow-list.
  */
-const APP_ORIGINS = ['https://localhost', 'http://localhost'];
+const DEV_ORIGINS = ['https://localhost', 'http://localhost'];
+
+function allowedOrigins(): string[] {
+  const production = env.nodeEnv === 'production';
+  const origins = [env.webOrigin].filter(
+    (origin) =>
+      Boolean(origin) &&
+      !(production && /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(origin)),
+  );
+  if (!production) origins.push(...DEV_ORIGINS, `http://localhost:${env.port}`, `http://127.0.0.1:${env.port}`);
+  return origins;
+}
 
 export function buildRouter() {
   const root = new Router();
 
   root.get('/api/health', (_req, res) => {
+    /* Production health checks only need liveness; keep deployment mode,
+     * integration availability and policy internals behind auth-sensitive
+     * non-production diagnostics (the test suite asserts those fields). */
+    if (env.nodeEnv === 'production') return res.json({ ok: true });
     return res.json({
       ok: true,
       time: new Date().toISOString(),
@@ -216,17 +231,17 @@ export async function dispatch(input: DispatchInput): Promise<DispatchOutput> {
 
   /* Hardening + CORS (the rules the packaged apps and the PWA rely on). */
   const origin = firstHeader(headers, 'origin');
-  const allowed = [env.webOrigin, `http://localhost:${env.port}`, `http://127.0.0.1:${env.port}`, ...APP_ORIGINS];
-  if (origin && allowed.includes(origin)) {
+  res.setHeader('vary', 'Origin');
+  if (origin && allowedOrigins().includes(origin)) {
     res.setHeader('access-control-allow-origin', origin);
     res.setHeader('access-control-allow-credentials', 'true');
-    res.setHeader('vary', 'Origin');
   }
   res.setHeader('access-control-allow-headers', 'content-type, authorization, x-razorpay-signature');
   res.setHeader('access-control-allow-methods', 'GET,POST,PATCH,PUT,DELETE,OPTIONS');
   res.setHeader('x-content-type-options', 'nosniff');
   res.setHeader('referrer-policy', 'strict-origin-when-cross-origin');
   res.setHeader('x-frame-options', 'DENY');
+  res.setHeader('permissions-policy', 'camera=(), microphone=(), geolocation=()');
 
   const method = (input.method || 'GET').toUpperCase();
   if (method === 'OPTIONS') {
@@ -258,6 +273,21 @@ export async function dispatch(input: DispatchInput): Promise<DispatchOutput> {
     parsedBody = Buffer.from(body);
   }
 
+  /* Resolve the client address once. `input.ip` is the socket peer address when
+   * the transport provides it. X-Forwarded-* headers are only honoured when the
+   * deployment explicitly enabled TRUST_PROXY, and then only the right-most hop
+   * (the one the trusted edge appended), never a caller-prepended value. */
+  function trustedForwardedIp(): string | undefined {
+    if (!env.trustProxy) return undefined;
+    const fwd = firstHeader(headers, 'x-forwarded-for');
+    if (!fwd) return undefined;
+    const parts = fwd.split(',').map((p) => p.trim()).filter((p) => /^[0-9a-fA-F:.]+$/.test(p));
+    return parts.length ? parts[parts.length - 1] : undefined;
+  }
+  const peerIp = input.ip?.trim() || 'unknown';
+  const clientAddress = input.ip?.trim() || trustedForwardedIp() || 'unknown';
+  const forwardedProto = env.trustProxy ? firstHeader(headers, 'x-forwarded-proto')?.split(',')[0]?.trim() : undefined;
+
   const req: RequestLike = {
     method,
     url: input.url,
@@ -266,12 +296,12 @@ export async function dispatch(input: DispatchInput): Promise<DispatchOutput> {
     query: parseQuery(parsed.searchParams),
     body: parsedBody,
     headers,
-    ip: input.ip ?? firstHeader(headers, 'x-forwarded-for')?.split(',')[0]?.trim() ?? 'unknown',
-    protocol: firstHeader(headers, 'x-forwarded-proto')?.split(',')[0]?.trim() ?? 'http',
+    ip: clientAddress,
+    protocol: forwardedProto || 'http',
     get(name: string) {
       return firstHeader(headers, name.toLowerCase());
     },
-    socket: { remoteAddress: firstHeader(headers, 'x-forwarded-for') },
+    socket: { remoteAddress: peerIp },
   };
 
   try {

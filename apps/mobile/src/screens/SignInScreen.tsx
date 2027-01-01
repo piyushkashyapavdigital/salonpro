@@ -73,7 +73,7 @@ export function SignInScreen() {
       await signIn(session);
     } catch (err) {
       if (err instanceof ApiError && err.code === 'no_salon') {
-        navigation.navigate('AddSalon', { ownerName: name.trim(), ownerPhone: cleanPhone });
+        navigation.navigate('AddSalonAuth', { ownerName: name.trim(), ownerPhone: cleanPhone });
         return;
       }
       showError(errorMessage(err));

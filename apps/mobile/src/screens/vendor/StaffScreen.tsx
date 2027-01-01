@@ -75,7 +75,7 @@ export function StaffScreen() {
         designation: roleLabel,
         ...(form.branchId ? { branchId: form.branchId } : {}),
       });
-      setMessage(`${form.name.trim()} is on the staff list. They sign in here with ${phone} and a one-time code.`);
+      setMessage(`${form.name.trim()} is on the staff list. They can sign in as Salon with ${phone}.`);
       setAddOpen(false);
       setForm({ name: '', phone: '', role: 'salon_staff', branchId: '' });
       await staff.reload();
@@ -94,7 +94,9 @@ export function StaffScreen() {
         <MaterialIcons name="arrow-back" size={22} color={colors.ink800} onPress={() => navigation.goBack()} />
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>Staff</Text>
-          <Text style={styles.sub}>{rows.length} on the books</Text>
+          <Text style={styles.sub}>
+            {rows.length} staff member{rows.length === 1 ? '' : 's'}
+          </Text>
         </View>
         {canManage ? <Button label={addOpen ? 'Close' : 'Add'} size="sm" onPress={() => setAddOpen((value) => !value)} /> : null}
       </View>
@@ -150,7 +152,7 @@ export function StaffScreen() {
             ) : null}
             <Button label={addBusy ? 'Adding…' : 'Add staff member'} loading={addBusy} onPress={() => void addStaff()} style={{ marginTop: space(3) }} />
             <Text style={styles.note}>
-              No invitation is sent. The person can sign in right away with this number: choose Salon on the sign-in screen.
+              No invitation is sent. The person can sign in right away: choose Salon on the sign-in screen and enter this number.
             </Text>
           </Card>
         ) : null}
@@ -198,7 +200,7 @@ export function StaffScreen() {
                       disabled={busy === member.id}
                       onPress={() =>
                         Alert.alert('Mark attendance', `${member.name} — ${status.replace(/_/g, ' ')} for today?`, [
-                          { text: 'Back', style: 'cancel' },
+                          { text: 'Cancel', style: 'cancel' },
                           { text: 'Record', onPress: () => void mark(member.id, status) },
                         ])
                       }

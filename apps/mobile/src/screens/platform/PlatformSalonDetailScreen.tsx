@@ -38,7 +38,7 @@ export function PlatformSalonDetailScreen() {
         <Empty
           icon="🏪"
           title="Salon not found"
-          message={detail.error ?? 'The server did not return this salon.'}
+          message={detail.error ?? 'Could not load this salon.'}
           action="Try again"
           onAction={detail.reload}
         />
@@ -51,8 +51,8 @@ export function PlatformSalonDetailScreen() {
     Alert.alert(
       `${verb} ${salon.name}?`,
       status === 'suspended'
-        ? 'Staff and clients at this salon will be signed out on their next request. The platform console keeps access.'
-        : 'The salon and its existing sessions will be able to sign in again.',
+        ? 'Staff and clients at this salon cannot sign in while it is suspended. You can reactivate it any time.'
+        : 'The salon and its team can sign in again.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -124,6 +124,8 @@ export function PlatformSalonDetailScreen() {
           ) : (
             <Text style={styles.muted}>No owner is linked to this salon.</Text>
           )}
+          <Row label="Address" value={salon.address || '—'} />
+          <Row label="Contact" value={salon.contact || '—'} />
           <Row label="Created" value={formatDate(salon.createdAt.slice(0, 10))} />
           <Row label="Trial ends" value={salon.trialEndsAt ? formatDate(salon.trialEndsAt.slice(0, 10)) : '—'} />
           <Row label="Timezone" value={salon.timezone} />
@@ -141,7 +143,7 @@ export function PlatformSalonDetailScreen() {
             style={{ marginTop: space(3) }}
           />
           <Text style={styles.help}>
-            Suspension is enforced by the API when a session is resolved. It is not just a hidden button in the app.
+            A suspended salon cannot sign in. Its data stays on this phone and comes back when you reactivate it.
           </Text>
         </Card>
 

@@ -9,9 +9,13 @@
  */
 export const BUILD_API_BASE = '';
 
-/** One-tap LAN options, kept for development builds. */
-const DEV_BUILD = typeof __DEV__ !== 'undefined' && __DEV__;
-export const SERVER_PRESETS: string[] = DEV_BUILD
+/** True in Metro/debug builds, false in release bundles. */
+export function isDevBuild(): boolean {
+  return typeof __DEV__ !== 'undefined' && __DEV__;
+}
+
+/** One-tap LAN options, kept for development builds. Release builds are HTTPS-only. */
+export const SERVER_PRESETS: string[] = isDevBuild()
   ? ['http://192.168.1.34:4000', 'http://10.0.2.2:4000']
   : [];
 

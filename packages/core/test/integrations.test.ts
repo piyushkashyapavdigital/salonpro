@@ -137,7 +137,7 @@ describe('notification delivery', () => {
     const branches = await h.get<any>('/catalog/branches', token);
     const services = await h.get<any>('/catalog/services', token);
     const service = services.data.services[0];
-    const date = dayFrom(-8);
+    const date = dayFrom(2);
     const avail = await h.get<any>(
       `/catalog/availability?branchId=${branches.data.branches[0].id}&date=${date}&serviceIds=${service.id}`,
       token,

@@ -74,7 +74,7 @@ export function PlatformVendorsScreen() {
           <Empty
             icon="👤"
             title="No vendors match"
-            message="A vendor account is created together with a salon from the Salons tab."
+            message="Create a salon from the Salons tab. Its owner appears here."
           />
         ) : null}
       </View>

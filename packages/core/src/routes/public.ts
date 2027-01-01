@@ -80,7 +80,16 @@ publicRouter.post(
       .parse(req.body);
 
     const ip = clientIp(req);
+    /* Layered anti-abuse limits: per-IP, per-salon, and a global ceiling, so a
+     * single caller or distributed script cannot flood a salon's feedback. */
     await assertUnderRateLimit(`review:${salon.id}:${ip}`, 'review_submit', 10, 60);
+    await assertUnderRateLimit(`review-ip:${ip}`, 'review_submit', 30, 60);
+    await assertUnderRateLimit(`review-salon:${salon.id}`, 'review_submit', 120, 60);
+    await assertUnderRateLimit('review-global', 'review_submit', 300, 60);
+    await recordAttempt(`review:${salon.id}:${ip}`, 'review_submit');
+    await recordAttempt(`review-ip:${ip}`, 'review_submit');
+    await recordAttempt(`review-salon:${salon.id}`, 'review_submit');
+    await recordAttempt('review-global', 'review_submit');
 
     const identity = body.token ? await reviewerFromToken(body.token, salon.id) : null;
     if (body.token && !identity) {
@@ -107,17 +116,18 @@ publicRouter.post(
       customerName: identity?.name ?? null,
       customerPhone: identity?.phone ?? null,
       googleRedirected,
+      verified: Boolean(identity),
       source: identity ? 'customer_session' : 'hosted_review',
       userAgent: req.get('user-agent'),
       ip,
     });
-    await recordAttempt(`review:${salon.id}:${ip}`, 'review_submit');
 
     res.status(201).json({
       ok: true,
       review,
       savedLocally: true,
       verified: Boolean(identity),
+      moderation: identity ? 'customer_verified' : 'unverified',
       googleReviewUrl: googleRedirected && placeId ? googleReviewUrl(placeId) : null,
       message: googleRedirected
         ? 'Your review is saved. You can now share it on Google.'

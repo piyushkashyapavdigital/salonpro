@@ -174,11 +174,15 @@ export function statusColors(status: string): { bg: string; fg: string } {
     case 'completed':
     case 'paid':
     case 'posted':
+    case 'sent':
+    case 'active':
       return { bg: colors.mintSoft, fg: colors.mint };
     case 'confirmed':
+    case 'checked_in':
     case 'in_progress':
       return { bg: colors.skySoft, fg: colors.sky };
     case 'pending':
+    case 'booked':
     case 'unpaid':
     case 'partially_paid':
       return { bg: colors.amberSoft, fg: colors.amber };
@@ -187,6 +191,7 @@ export function statusColors(status: string): { bg: string; fg: string } {
     case 'failed':
     case 'refunded':
     case 'reversed':
+    case 'suspended':
       return { bg: colors.roseSoft, fg: colors.rose };
     default:
       return { bg: colors.ink100, fg: colors.ink600 };
@@ -195,7 +200,11 @@ export function statusColors(status: string): { bg: string; fg: string } {
 
 export const STATUS_LABEL: Record<string, string> = {
   pending: 'Pending',
+  created: 'Created',
+  attempted: 'Attempted',
+  booked: 'Booked',
   confirmed: 'Confirmed',
+  checked_in: 'Checked in',
   in_progress: 'In progress',
   completed: 'Completed',
   cancelled: 'Cancelled',
@@ -207,4 +216,9 @@ export const STATUS_LABEL: Record<string, string> = {
   posted: 'Posted',
   reversed: 'Reversed',
   failed: 'Failed',
+  sent: 'Sent',
+  skipped: 'Skipped',
+  suppressed: 'Suppressed',
+  active: 'Active',
+  suspended: 'Suspended',
 };

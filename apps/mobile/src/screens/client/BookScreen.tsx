@@ -10,6 +10,7 @@ import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { catalog, customer } from '../../shared/endpoints';
+import { isLocalMode } from '../../shared/api';
 import { errorMessage, useAsync } from '../../shared/hooks';
 import { useAuth } from '../../shared/auth';
 import { Banner, Button, Card, Chip, Empty, Field, Loading, SectionTitle } from '../../shared/components';
@@ -252,8 +253,9 @@ export function BookScreen() {
                 </View>
               </Pressable>
               <Text style={styles.payNote}>
-                Card and UPI online payment is charged through the salon's payment provider and only marked paid after the
-                server verifies it. If the payment sheet is unavailable, use the wallet or pay at the salon.
+                {isLocalMode()
+                  ? 'Online card and UPI payment is not available offline. Pay at the salon or use your wallet balance. The wallet is charged when you confirm the booking.'
+                  : "Card and UPI online payment is charged through the salon's payment provider and only marked paid after the server verifies it. If the payment sheet is unavailable, use the wallet or pay at the salon."}
               </Text>
             </Card>
 

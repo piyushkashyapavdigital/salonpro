@@ -37,6 +37,14 @@ export function ProfileScreen() {
 
   const data = profile.data;
   const preferences = data?.preferences;
+  const roleLabel =
+    user?.role === 'customer'
+      ? 'Client'
+      : user?.role === 'salon_owner'
+        ? 'Salon owner'
+        : user?.role === 'super_admin'
+          ? 'Admin'
+          : user?.role?.replace(/_/g, ' ') ?? 'Client';
 
   const togglePreference = async (patch: Record<string, boolean>) => {
     setBusy(true);
@@ -142,8 +150,8 @@ export function ProfileScreen() {
             <SectionTitle title="Account" />
             <Card>
               <Text style={styles.about}>
-                Signed in as {user?.role?.replace(/_/g, ' ') ?? 'customer'}. {currentVersion} ·{' '}
-                {isLocalMode() ? 'saved on this phone' : `server ${getApiBase()}`}
+                Signed in as {roleLabel} · Version {currentVersion}
+                {isLocalMode() ? ' · saved on this phone' : ` · server ${getApiBase()}`}
               </Text>
               <Button label="Sign out" variant="secondary" onPress={confirmSignOut} style={{ marginTop: space(3) }} />
               <Button

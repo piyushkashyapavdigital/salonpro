@@ -3,6 +3,7 @@ import { Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native'
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { useNavigation } from '@react-navigation/native';
 import { platform } from '../../shared/endpoints';
+import { isLocalMode } from '../../shared/api';
 import { useAsync } from '../../shared/hooks';
 import {
   Badge,
@@ -39,7 +40,7 @@ export function PlatformOverviewScreen() {
     >
       <GradientHeader
         title="Platform console"
-        subtitle="Every salon on this server"
+        subtitle={isLocalMode() ? 'Every salon on this phone' : 'Every salon on this server'}
         right={<Badge label="ADMIN" bg={colors.brand100} fg={colors.brand600} />}
       >
         <View style={styles.heroStats}>
@@ -63,7 +64,7 @@ export function PlatformOverviewScreen() {
           <Banner tone="error" message={overview.error} action="Try again" onAction={overview.reload} />
         ) : null}
 
-        <SectionTitle title="Installation" />
+        <SectionTitle title={isLocalMode() ? 'At a glance' : 'Installation'} />
         <Card>
           <View style={styles.grid}>
             <StatTile label="Vendors" value={String(metrics?.vendors ?? 0)} />

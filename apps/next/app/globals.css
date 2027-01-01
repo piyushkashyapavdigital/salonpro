@@ -1,108 +1,312 @@
+@import "tailwindcss";
+
 /* ------------------------------------------------------------------ */
-/* SalonPro web — shadcn-inspired foundations                          */
-/*                                                                     */
-/* Neutral zinc ramp, white surfaces, hairline borders, near-black     */
-/* primary and one restrained terracotta accent. Flat and quiet.       */
+/* SalonPro design system                                              */
+/* Direction: cool porcelain, graphite ink, one peacock-teal accent.   */
+/* Type: Clash Display for headlines and times, Satoshi for everything  */
+/* else. Shape lock: actions and chips are pills, panels are 16px,      */
+/* inputs are 10px. Motion runs on one token set below.                 */
 /* ------------------------------------------------------------------ */
 
 :root {
-  --background: #ffffff;
-  --foreground: #09090b;
-  --muted: #f4f4f5;
-  --muted-foreground: #71717a;
+  --background: #f2f3f0;
+  --foreground: #141816;
   --card: #ffffff;
-  --border: #e4e4e7;
-  --input: #e4e4e7;
-  --primary: #18181b;
-  --primary-foreground: #ffffff;
-  --accent: #c2410c;
-  --accent-soft: #fff7ed;
-  --ring: #18181b;
-  --destructive: #dc2626;
-  --success: #15803d;
+  --card-foreground: #141816;
+  --popover: #ffffff;
+  --popover-foreground: #141816;
+  --primary: #0c6e62;
+  --primary-foreground: #f5fbf9;
+  --secondary: #e9ece7;
+  --secondary-foreground: #141816;
+  --muted: #e9ece7;
+  --muted-foreground: #5c6560;
+  --accent: #e9ece7;
+  --accent-foreground: #141816;
+  --destructive: #b42318;
+  --destructive-foreground: #fafafa;
+  --border: #dfe3dd;
+  --input: #d4d9d3;
+  --ring: #0c6e62;
 
-  /* Legacy aliases used by older rules. */
-  --bone: #fafafa;
-  --bone-deep: #f4f4f5;
-  --paper: #ffffff;
-  --ink: #09090b;
-  --ink-2: #18181b;
-  --ink-3: #27272a;
-  --muted-2: #a1a1aa;
-  --line: #e4e4e7;
-  --line-soft: #f4f4f5;
-  --clay: #c2410c;
-  --clay-deep: #9a3412;
-  --clay-soft: #ffedd5;
-  --olive: #15803d;
-  --olive-soft: #dcfce7;
-  --brass: #a16207;
-  --brass-soft: #fef9c3;
-  --sage: #15803d;
+  /* Semantic surface aliases used across the screens. */
+  --canvas: #f2f3f0;
+  --canvas-deep: #e7eae5;
+  --surface: #ffffff;
+  --ink: #141816;
+  --ink-soft: #3d4641;
+  --ink-faint: #5c6560;
+  --line: #dfe3dd;
+  --line-soft: #ecefea;
+  --brand: #0c6e62;
+  --brand-deep: #07493f;
+  --brand-soft: #dff0ec;
+  --brand-tint: #f0f8f6;
+  --sage: #2f6f52;
+  --sage-soft: #e6f1ea;
+  --amber: #91560f;
+  --amber-soft: #f8eedd;
+  --danger: #b42318;
+  --danger-soft: #fae9e6;
+  --sky: #2b5885;
+  --sky-soft: #e5eef7;
 
-  --sans: var(--font-sans), "Geist", "Inter", "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --serif: var(--font-sans), "Geist", "Inter", system-ui, sans-serif;
-
-  --r-sm: 6px;
-  --r-md: 10px;
-  --r-lg: 12px;
-  --r-xl: 16px;
-
-  --ease: cubic-bezier(0.2, 0, 0, 1);
-  --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
+  /* Motion tokens. Every transition reads from these. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
+  --dur-fast: 140ms;
+  --dur-base: 200ms;
+  --dur-sheet: 320ms;
 }
 
-* {
-  box-sizing: border-box;
+.dark {
+  --background: #101413;
+  --foreground: #eef2ef;
+  --card: #171c1a;
+  --card-foreground: #eef2ef;
+  --popover: #171c1a;
+  --popover-foreground: #eef2ef;
+  --primary: #5cc9b6;
+  --primary-foreground: #05231e;
+  --secondary: #222825;
+  --secondary-foreground: #eef2ef;
+  --muted: #222825;
+  --muted-foreground: #9aa6a0;
+  --accent: #222825;
+  --accent-foreground: #eef2ef;
+  --destructive: #f87171;
+  --destructive-foreground: #141816;
+  --border: #29302d;
+  --input: #343c38;
+  --ring: #5cc9b6;
+
+  --canvas: #101413;
+  --canvas-deep: #171c1a;
+  --surface: #171c1a;
+  --ink: #eef2ef;
+  --ink-soft: #cfd8d3;
+  --ink-faint: #9aa6a0;
+  --line: #29302d;
+  --line-soft: #1e2422;
+  --brand: #5cc9b6;
+  --brand-deep: #8fe0d0;
+  --brand-soft: #12332c;
+  --brand-tint: #0e231e;
+  --sage: #6bc49a;
+  --sage-soft: #15291f;
+  --amber: #e5b06a;
+  --amber-soft: #2b2113;
+  --danger: #f08a80;
+  --danger-soft: #2d1614;
+  --sky: #8fb8e0;
+  --sky-soft: #162131;
 }
 
-html,
-body {
-  margin: 0;
-  padding: 0;
-  min-height: 100%;
+@theme inline {
+  --font-sans: var(--font-satoshi), "Satoshi", ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-clash), "Clash Display", var(--font-satoshi), ui-sans-serif, sans-serif;
+  --font-serif: var(--font-display);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+
+  --color-canvas: var(--canvas);
+  --color-canvas-deep: var(--canvas-deep);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-faint: var(--ink-faint);
+  --color-line: var(--line);
+  --color-line-soft: var(--line-soft);
+  --color-brand: var(--brand);
+  --color-brand-deep: var(--brand-deep);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-tint: var(--brand-tint);
+  --color-sage: var(--sage);
+  --color-sage-soft: var(--sage-soft);
+  --color-amber: var(--amber);
+  --color-amber-soft: var(--amber-soft);
+  --color-danger: var(--danger);
+  --color-danger-soft: var(--danger-soft);
+  --color-sky: var(--sky);
+  --color-sky-soft: var(--sky-soft);
+
+  /* Shape lock: panels 16px, inputs 10px, actions and chips are pills. */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 1rem;
+  --radius-2xl: 1.125rem;
+  --radius-3xl: 1.375rem;
+
+  --shadow-card: 0 1px 0 rgba(20, 24, 22, 0.04);
+  --shadow-lift: 0 24px 48px -28px rgba(11, 32, 28, 0.55);
 }
 
-html {
-  scroll-behavior: smooth;
-  -webkit-text-size-adjust: 100%;
+/* Base rules live in the base layer so Tailwind utilities can override them. */
+@layer base {
+  * {
+    box-sizing: border-box;
+    border-color: var(--border);
+  }
+
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    min-height: 100%;
+  }
+
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background: var(--primary);
+    color: var(--primary-foreground);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: var(--sans);
-  font-size: 16px;
-  line-height: 1.6;
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
+/* Utility scrollbars for horizontal rails */
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 
-h1,
-h2,
-h3,
-h4,
-p {
-  margin: 0;
+/* ------------------------------- Motion ------------------------------- */
+
+/* Press feedback: buttons and tappable rows shrink a hair on press. */
+.sp-press {
+  transition:
+    transform var(--dur-fast) var(--ease-out),
+    background-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    border-color var(--dur-fast) ease;
+}
+.sp-press:active {
+  transform: scale(0.97);
 }
 
-a {
-  color: inherit;
-  text-decoration: none;
+/* Sheet: drawer curve in, fast ease-out out. */
+@keyframes sp-overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes sp-overlay-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes sp-sheet-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: translateX(0);
+  }
+}
+@keyframes sp-sheet-out {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes sp-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes sp-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
-button,
-input,
-textarea {
-  font: inherit;
+.sp-sheet-overlay[data-state="open"] {
+  animation: sp-overlay-in var(--dur-base) var(--ease-out) both;
+}
+.sp-sheet-overlay[data-state="closed"] {
+  animation: sp-overlay-out 180ms ease-out both;
+}
+.sp-sheet-panel[data-state="open"] {
+  animation: sp-sheet-in var(--dur-sheet) var(--ease-drawer) both;
+}
+.sp-sheet-panel[data-state="closed"] {
+  animation: sp-sheet-out 220ms var(--ease-out) both;
 }
 
-::selection {
-  background: #18181b;
-  color: #ffffff;
+.animate-rise {
+  animation: sp-rise var(--dur-base) var(--ease-out) both;
+}
+.animate-fade {
+  animation: sp-fade 160ms ease-out both;
 }
 
-:focus-visible {
-  outline: 2px solid var(--ring);
-  outline-offset: 2px;
+@media (prefers-reduced-motion: reduce) {
+  .sp-press:active {
+    transform: none;
+  }
+  .sp-sheet-panel[data-state="open"],
+  .sp-sheet-panel[data-state="closed"] {
+    animation: sp-fade 160ms ease-out both;
+  }
+  .sp-sheet-overlay[data-state="open"],
+  .sp-sheet-overlay[data-state="closed"],
+  .animate-rise {
+    animation: sp-fade 120ms ease-out both;
+  }
+  .animate-pulse {
+    animation: none;
+  }
 }

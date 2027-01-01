@@ -50,6 +50,12 @@ authRouter.post(
     const ip = clientIp(req);
     await assertUnderRateLimit(`otp:${phone}`, 'otp_request', env.otpRateLimitPerHour, 60);
     await assertUnderRateLimit(`otp-ip:${ip}`, 'otp_request', 30, 10);
+    await assertUnderRateLimit('otp-global', 'otp_request', 500, 10);
+    /* Opportunistic housekeeping so auth_attempts/otp_codes do not grow
+     * without bound on a long-lived deployment. */
+    const staleAttempts = new Date(Date.now() - 24 * 3600 * 1000).toISOString();
+    await run('DELETE FROM auth_attempts WHERE createdAt < ?', staleAttempts);
+    await run('DELETE FROM otp_codes WHERE expiresAt < ?', staleAttempts);
 
     /*
      * Truth rule: never claim an SMS went out when no provider is configured.
@@ -80,13 +86,16 @@ authRouter.post(
     );
     await recordAttempt(`otp:${phone}`, 'otp_request');
     await recordAttempt(`otp-ip:${ip}`, 'otp_request');
+    await recordAttempt('otp-global', 'otp_request');
 
     const existingUser = await one<{ id: string }>('SELECT id FROM users WHERE phone = ?', phone);
 
     res.json({
       ok: true,
       phone,
-      isNewUser: !existingUser,
+      /* Account-enumeration defence: production never discloses whether the
+       * phone is already registered. Tests/dev keep the flag for tooling. */
+      ...(env.nodeEnv !== 'production' ? { isNewUser: !existingUser } : {}),
       deliveryMode: devMode ? 'development_mock' : 'provider',
       expiresInSeconds: env.otpTtlMinutes * 60,
       /** Only ever populated in development mock mode. Never in production. */
@@ -115,6 +124,8 @@ authRouter.post(
 
     await assertUnderRateLimit(`verify:${phone}`, 'otp_verify', env.otpMaxAttempts * 3, 15);
     await assertUnderRateLimit(`verify-ip:${ip}`, 'otp_verify', 60, 15);
+    await recordAttempt(`verify:${phone}`, 'otp_verify');
+    await recordAttempt(`verify-ip:${ip}`, 'otp_verify');
 
     const record = await one<{
       id: string;
@@ -128,7 +139,6 @@ authRouter.post(
       'login',
     );
     if (!record) throw badRequest('Request a fresh OTP and try again.');
-    await recordAttempt(`verify:${phone}`, 'otp_verify');
     if (new Date(record.expiresAt).getTime() < Date.now()) throw badRequest('That OTP has expired. Request a new one.');
     if (record.attempts >= env.otpMaxAttempts) throw badRequest('Too many incorrect attempts. Request a new OTP.');
 
@@ -136,7 +146,6 @@ authRouter.post(
     const expected = Buffer.from(record.codeHash);
     const matches = submitted.length === expected.length && crypto.timingSafeEqual(submitted, expected);
     if (!matches) {
-      await recordAttempt(`verify-ip:${ip}`, 'otp_verify');
       await run('UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?', record.id);
       throw badRequest('That OTP is not correct.');
     }
@@ -149,7 +158,9 @@ authRouter.post(
 
     if (!user) {
       /* Customer self-registration. */
-      const salon = await one<{ id: string; ownerId: string }>('SELECT id, ownerId FROM salons LIMIT 1');
+      const salon = await one<{ id: string; ownerId: string }>(
+        "SELECT id, ownerId FROM salons WHERE status = 'active' ORDER BY createdAt LIMIT 1",
+      );
       if (!salon) throw badRequest('The salon is not set up yet.');
       const id = crypto.randomUUID();
       const now = new Date().toISOString();
@@ -178,8 +189,8 @@ authRouter.post(
 
     const token = await createSession(user.id, req);
     const sessionUser = await sessionAfterLogin(user.id, token);
-    await audit(user.id, 'auth.login', 'user', user.id, { method: 'otp' }, clientIp(req));
-    const salonId = sessionUser.salonId ?? (await one<{ id: string }>('SELECT id FROM salons LIMIT 1'))?.id ?? null;
+    await audit(user.id, 'auth.login', 'user', user.id, { method: 'otp' }, clientIp(req), sessionUser.salonId);
+    const salonId = sessionUser.salonId;
     res.json({
       token,
       user: sessionUser,
@@ -259,8 +270,39 @@ authRouter.post(
       throw unauthorized('That developer PIN is not correct.');
     }
 
+    const production = env.nodeEnv === 'production';
     let user: { id: string; name: string; role: string; status: string } | null = null;
-    if (body.phone) {
+    if (production) {
+      /* Hosted-demo guardrail: in production developer sign-in may only open
+       * explicitly seeded demo accounts and never owner/platform accounts. */
+      const demoRoleNotAllowed = body.role === 'super_admin' || body.role === 'salon_owner';
+      if (demoRoleNotAllowed) {
+        throw forbidden('Developer sign-in cannot open owner or platform accounts in production.');
+      }
+      if (body.phone) {
+        const phone = normalizePhone(body.phone);
+        if (!phoneSchema.safeParse(phone).success) throw badRequest('Enter a valid 10 digit mobile number.');
+        user =
+          (await one(
+            "SELECT id, name, role, status FROM users WHERE phone = ? AND isDemo = 1 AND role NOT IN ('super_admin','salon_owner')",
+            phone,
+          )) ?? null;
+        if (!user) throw notFound('No demo account uses that number.');
+      } else if (body.role) {
+        user =
+          (await one(
+            "SELECT id, name, role, status FROM users WHERE role = ? AND isDemo = 1 AND status <> 'deactivated' AND role NOT IN ('super_admin','salon_owner') ORDER BY createdAt LIMIT 1",
+            body.role,
+          )) ?? null;
+        if (!user) throw notFound(`No ${body.role.replace(/_/g, ' ')} demo account exists on this server yet.`);
+      } else {
+        user =
+          (await one(
+            "SELECT id, name, role, status FROM users WHERE isDemo = 1 AND status <> 'deactivated' AND role IN ('branch_manager','receptionist','salon_staff','customer') ORDER BY CASE role WHEN 'branch_manager' THEN 0 WHEN 'receptionist' THEN 1 WHEN 'salon_staff' THEN 2 ELSE 3 END, createdAt LIMIT 1",
+          )) ?? null;
+        if (!user) throw notFound('This deployment has no demo accounts.');
+      }
+    } else if (body.phone) {
       const phone = normalizePhone(body.phone);
       if (!phoneSchema.safeParse(phone).success) throw badRequest('Enter a valid 10 digit mobile number.');
       user = (await one('SELECT id, name, role, status FROM users WHERE phone = ?', phone)) ?? null;
@@ -298,8 +340,8 @@ authRouter.post(
 
     const token = await createSession(user.id, req);
     const sessionUser = await sessionAfterLogin(user.id, token);
-    await audit(user.id, 'auth.login', 'user', user.id, { method: 'dev_pin' }, clientIp(req));
-    const salonId = sessionUser.salonId ?? (await one<{ id: string }>('SELECT id FROM salons LIMIT 1'))?.id ?? null;
+    await audit(user.id, 'auth.login', 'user', user.id, { method: 'dev_pin' }, clientIp(req), sessionUser.salonId);
+    const salonId = sessionUser.salonId;
     res.json({
       token,
       user: sessionUser,
@@ -345,7 +387,7 @@ authRouter.post(
     }
     const token = await createSession(user.id, req);
     const sessionUser = await sessionAfterLogin(user.id, token);
-    const salonId = sessionUser.salonId ?? (await one<{ id: string }>('SELECT id FROM salons LIMIT 1'))?.id ?? null;
+    const salonId = sessionUser.salonId;
     res.json({
       token,
       user: sessionUser,
@@ -359,7 +401,7 @@ authRouter.get(
   '/me',
   requireAuth,
   handler(async (req, res) => {
-    const salonId = req.auth!.salonId ?? (await one<{ id: string }>('SELECT id FROM salons LIMIT 1'))?.id ?? null;
+    const salonId = req.auth!.salonId;
     res.json({
       user: req.auth,
       wallet: salonId && req.auth!.role === 'customer' ? await walletView(salonId, req.auth!.id) : null,
@@ -422,7 +464,15 @@ authRouter.post(
         JSON.stringify(Object.fromEntries(Array.from({ length: 7 }, (_, d) => [d, { off: d === 0, start: '10:00', end: '20:00' }]))),
         JSON.stringify({ serviceBps: 800, productBps: 300 }), 'active', now);
       await run('INSERT INTO user_branches (userId, branchId) VALUES (?,?)', userId, body.branchId);
-      await audit(req.auth!.id, 'staff.invite', 'user', userId, { designation: body.designation, branchId: body.branchId }, clientIp(req));
+      await audit(
+        req.auth!.id,
+        'staff.invite',
+        'user',
+        userId,
+        { designation: body.designation, branchId: body.branchId },
+        clientIp(req),
+        salonId,
+      );
     });
     res.status(201).json({ ok: true, userId, staffId, invite: `Ask ${body.name} to sign in with OTP on ${phone}.` });
   }),
@@ -432,13 +482,61 @@ authRouter.post(
   '/password',
   requireAuth,
   handler(async (req, res) => {
-    const body = z.object({ current: z.string(), next: z.string().min(8) }).parse(req.body);
-    const row = await one<{ passwordHash: string | null }>('SELECT passwordHash FROM users WHERE id = ?', req.auth!.id);
+    const body = z
+      .object({ current: z.string().optional(), code: z.string().min(4).max(8).optional(), next: z.string().min(8) })
+      .parse(req.body);
+    const row = await one<{ passwordHash: string | null; phone: string }>(
+      'SELECT passwordHash, phone FROM users WHERE id = ?',
+      req.auth!.id,
+    );
     if (!row) throw notFound('User not found.');
-    if (row.passwordHash && !verifyPassword(body.current, row.passwordHash)) {
-      throw unauthorized('Your current password is not correct.');
+    if (row.passwordHash) {
+      if (!body.current || !verifyPassword(body.current, row.passwordHash)) {
+        throw unauthorized('Your current password is not correct.');
+      }
+    } else {
+      /* Accounts created by OTP have no password. Setting an initial password
+       * requires proving possession of the phone with a fresh OTP code. */
+      if (!body.code) {
+        throw badRequest('Request a one-time code on your registered mobile number to set a password.');
+      }
+      const ip = clientIp(req);
+      await assertUnderRateLimit(`password:${req.auth!.id}`, 'password_set', 10, 15);
+      await recordAttempt(`password:${req.auth!.id}`, 'password_set');
+      await assertUnderRateLimit(`password-ip:${ip}`, 'password_set', 30, 15);
+      await recordAttempt(`password-ip:${ip}`, 'password_set');
+      const record = await one<{
+        id: string;
+        codeHash: string;
+        attempts: number;
+        expiresAt: string;
+      }>(
+        'SELECT * FROM otp_codes WHERE phone = ? AND purpose = ? AND consumedAt IS NULL ORDER BY createdAt DESC LIMIT 1',
+        row.phone,
+        'login',
+      );
+      if (!record) throw badRequest('Request a fresh OTP and try again.');
+      if (new Date(record.expiresAt).getTime() < Date.now()) throw badRequest('That OTP has expired. Request a new one.');
+      if (record.attempts >= env.otpMaxAttempts) throw badRequest('Too many incorrect attempts. Request a new OTP.');
+      const submitted = Buffer.from(crypto.createHash('sha256').update(body.code.trim()).digest('hex'));
+      const expected = Buffer.from(record.codeHash);
+      const matches = submitted.length === expected.length && crypto.timingSafeEqual(submitted, expected);
+      if (!matches) {
+        await run('UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?', record.id);
+        throw badRequest('That OTP is not correct.');
+      }
+      await run('UPDATE otp_codes SET consumedAt = ? WHERE id = ?', new Date().toISOString(), record.id);
     }
     await run('UPDATE users SET passwordHash = ?, updatedAt = ? WHERE id = ?', hashPassword(body.next), new Date().toISOString(), req.auth!.id);
+    await audit(
+      req.auth!.id,
+      'auth.password.set',
+      'user',
+      req.auth!.id,
+      { method: row.passwordHash ? 'password' : 'otp' },
+      clientIp(req),
+      req.auth!.salonId,
+    );
     await revokeAllSessions(req.auth!.id);
     const token = await createSession(req.auth!.id, req);
     res.json({ ok: true, token });

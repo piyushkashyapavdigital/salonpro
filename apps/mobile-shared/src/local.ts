@@ -886,7 +886,8 @@ function validateCoupon(salonId: string, code: string, amount: number): { coupon
   if (coupon.usageLimit !== null && coupon.usedCount >= coupon.usageLimit) {
     throw new ApiError(400, 'coupon_invalid', 'That coupon has reached its usage limit.');
   }
-  const raw = coupon.type === 'percent' ? Math.round((amount * coupon.value) / 100) : coupon.value;
+  // Percent discounts are rounded to whole rupees, the same way the server does.
+  const raw = coupon.type === 'percent' ? Math.round((amount * coupon.value) / 10000) * 100 : coupon.value;
   const discount = Math.max(0, Math.min(raw, coupon.maxDiscount ?? raw, amount));
   if (discount <= 0) throw new ApiError(400, 'coupon_invalid', 'That coupon gives no discount on this booking.');
   return { coupon, discount };
@@ -1226,6 +1227,7 @@ function ensureReferralCode(salonId: string, customerId: string): LReferralCode 
 /* ------------------------------------------------------------------ */
 
 const LOGIN_ROLES: Role[] = ['super_admin', 'salon_owner', 'customer'];
+const STAFF_ROLES: Role[] = ['branch_manager', 'receptionist', 'salon_staff'];
 
 function handleLocalLogin(body: any): SessionResponse {
   const role = body?.role as Role;
@@ -1259,37 +1261,39 @@ function handleLocalLogin(body: any): SessionResponse {
   } else {
     const current = user;
     if (current.status === 'deactivated') throw new ApiError(403, 'deactivated', 'This account is switched off.');
-    if (name && name.length >= 2) {
-      current.name = name;
-      current.updatedAt = t;
-    }
-    if (current.role !== role) {
+    // The name on the sign-in form is only used for new accounts. Signing in
+    // never renames an existing owner, staff member or client.
+    // A staff member (stylist, receptionist, manager) keeps the role the owner
+    // gave them. Choosing Salon on the sign-in screen signs them in to the
+    // salon team workspace; it must never turn them into the salon owner.
+    const targetRole: Role = STAFF_ROLES.includes(current.role) ? current.role : role;
+    if (current.role !== targetRole) {
       const hadSalon = state.salons.some((s) => s.id === current.salonId && s.ownerId === current.id);
-      current.role = role;
+      current.role = targetRole;
       current.updatedAt = t;
-      if (role === 'salon_owner' && !hadSalon) current.salonId = null;
+      if (targetRole === 'salon_owner' && !hadSalon) current.salonId = null;
     }
-    if (role === 'super_admin') {
+    if (current.role === 'super_admin') {
       current.salonId = null;
     } else if (current.salonId === null) {
       // Stays null for salon owners until they add a salon.
-      if (role === 'customer') current.salonId = defaultSalon?.id ?? null;
+      if (current.role === 'customer') current.salonId = defaultSalon?.id ?? null;
     } else if (!state.salons.some((s) => s.id === current.salonId)) {
-      current.salonId = role === 'customer' ? defaultSalon?.id ?? null : null;
+      current.salonId = current.role === 'customer' ? defaultSalon?.id ?? null : null;
     }
   }
 
   const account = user as LUser;
-  if (role === 'salon_owner' && account.salonId) {
+  if (account.role !== 'customer' && account.role !== 'super_admin' && account.salonId) {
     account.branchIds = state.branches.filter((b) => b.salonId === account.salonId).map((b) => b.id);
   }
-  if (role === 'customer' && account.salonId) {
+  if (account.role === 'customer' && account.salonId) {
     ensureCustomerRecord(account.salonId, account.id);
     ensureWallet(account.salonId, account.id);
   }
 
   const salon = account.salonId ? state.salons.find((s) => s.id === account.salonId) : null;
-  if (salon && salon.status === 'suspended' && role !== 'super_admin') {
+  if (salon && salon.status === 'suspended' && account.role !== 'super_admin') {
     throw new ApiError(403, 'suspended', 'This salon is suspended. Contact the admin.');
   }
   if (account.role === 'customer' && !account.salonId) {
@@ -1323,8 +1327,20 @@ function handleRegisterSalon(body: any): SessionResponse {
 
   let existingOwner = state.users.find((u) => u.phone === ownerPhone) ?? null;
   const addingToCurrentOwner = Boolean(session && session.role === 'salon_owner' && session.phone === ownerPhone);
-  if (existingOwner && !addingToCurrentOwner && existingOwner.role !== 'salon_owner') {
-    throw new ApiError(409, 'phone_in_use', 'That mobile number already belongs to a client account. Use a different number.');
+  if (existingOwner && !addingToCurrentOwner) {
+    if (existingOwner.role !== 'salon_owner') {
+      throw new ApiError(409, 'phone_in_use', 'That mobile number already belongs to a client or staff account. Use a different number.');
+    }
+    // An owner account with no salon yet (for example, created when a Salon
+    // sign-in had no salon and sent the person to Add salon) can be reused.
+    const alreadyOwnsSalon = state.salons.some((s) => s.ownerId === existingOwner!.id);
+    if (alreadyOwnsSalon) {
+      throw new ApiError(
+        409,
+        'phone_in_use',
+        'That mobile number already has a salon login. Use a different number, or sign in as Salon and add a salon from More.',
+      );
+    }
   }
   if (!existingOwner && addingToCurrentOwner) existingOwner = session;
 
@@ -1339,13 +1355,19 @@ function handleRegisterSalon(body: any): SessionResponse {
     plan,
     existingOwner,
   });
-  state.sessionUserId = created.owner.id;
+  // A signed-in owner who adds a salon for someone else stays signed in to
+  // their own salon. Only the owner whose number was used gets the new salon.
+  const stayInOwnSalon = Boolean(session && session.role === 'salon_owner' && session.phone !== ownerPhone);
+  const active = stayInOwnSalon ? session! : created.owner;
+  state.sessionUserId = active.id;
   return {
-    token: `local:${created.owner.id}`,
-    user: buildSessionUser(created.owner),
+    token: `local:${active.id}`,
+    user: buildSessionUser(active),
     wallet: null,
     isNewUser: !before,
-    notice: 'Salon added on this phone.',
+    notice: stayInOwnSalon
+      ? `${created.salon.name} is ready. ${created.owner.name} can sign in as Salon with ${ownerPhone}.`
+      : 'Salon added on this phone.',
   };
 }
 
@@ -2270,23 +2292,42 @@ function route(method: string, pathname: string, query: Record<string, string>, 
     if (user.role === 'salon_staff' && !['in_progress', 'completed'].includes(status)) {
       throw new ApiError(403, 'forbidden', 'Stylists can only start or complete appointments.');
     }
+    const paidAlready = appointment.paymentStatus === 'paid';
+    const requestedMethod = ['cash', 'upi_card', 'wallet', 'pay_at_salon'].includes(String(body?.paymentMethod))
+      ? (body.paymentMethod as PaymentMethod)
+      : appointment.paymentMethod ?? 'cash';
+    const method: PaymentMethod = paidAlready && appointment.paymentMethod ? appointment.paymentMethod : requestedMethod;
+    const due = Math.max(0, appointment.totalAmount - appointment.paidAmount);
+    // Check the wallet before anything changes, so a failed payment leaves the
+    // visit exactly as it was.
+    if (status === 'completed' && !paidAlready && method === 'wallet' && due > 0) {
+      const wallet = ensureWallet(salon.id, appointment.customerId);
+      const available = wallet.cashBalance + wallet.bonusBalance;
+      if (available < due) {
+        throw new ApiError(
+          400,
+          'insufficient_wallet',
+          `Not enough wallet balance. ₹${Math.round(available / 100)} available, ₹${Math.round(due / 100)} due. Choose cash or UPI/card, or ask the customer to top up.`,
+        );
+      }
+    }
     appointment.status = status as Appointment['status'];
     appointment.updatedAt = nowIso();
     if (status === 'completed') {
-      const method: PaymentMethod = (body?.paymentMethod as PaymentMethod) ?? appointment.paymentMethod ?? 'cash';
-      if (method === 'wallet') {
-        const due = Math.max(0, appointment.totalAmount - appointment.paidAmount);
-        const paidNow = debitWalletFor(salon.id, appointment.customerId, due, 'Visit payment', appointment.id);
-        appointment.paidAmount += paidNow;
-        appointment.paymentMethod = 'wallet';
-        appointment.paymentStatus = appointment.paidAmount >= appointment.totalAmount ? 'paid' : appointment.paidAmount > 0 ? 'partially_paid' : 'unpaid';
-      } else {
-        appointment.paidAmount = appointment.totalAmount;
-        appointment.paymentMethod = method;
-        appointment.paymentStatus = 'paid';
+      if (!paidAlready) {
+        if (method === 'wallet') {
+          const paidNow = debitWalletFor(salon.id, appointment.customerId, due, 'Visit payment', appointment.id);
+          appointment.paidAmount += paidNow;
+          appointment.paymentMethod = 'wallet';
+          appointment.paymentStatus = appointment.paidAmount >= appointment.totalAmount ? 'paid' : 'partially_paid';
+        } else {
+          appointment.paidAmount = appointment.totalAmount;
+          appointment.paymentMethod = method;
+          appointment.paymentStatus = 'paid';
+        }
       }
+      const t = nowIso();
       if (!state.serviceRecords.some((r) => r.appointmentId === appointment.id)) {
-        const t = nowIso();
         const record: LServiceRecord = {
           id: newId('srec'),
           salonId: salon.id,
@@ -2299,9 +2340,9 @@ function route(method: string, pathname: string, query: Record<string, string>, 
           discount: appointment.discount,
           finalAmount: appointment.totalAmount,
           paymentMethod: appointment.paymentMethod ?? 'cash',
-          walletAmount: appointment.paymentMethod === 'wallet' ? appointment.totalAmount : 0,
+          walletAmount: appointment.paymentMethod === 'wallet' ? appointment.paidAmount : 0,
           onlineAmount: 0,
-          cashAmount: appointment.paymentMethod === 'wallet' ? 0 : appointment.totalAmount,
+          cashAmount: appointment.paymentMethod === 'wallet' ? 0 : appointment.paidAmount,
           completedAt: t,
           createdAt: t,
         };
@@ -2317,6 +2358,28 @@ function route(method: string, pathname: string, query: Record<string, string>, 
             };
           }
         }
+      }
+      // Record the completed sale as a payment so Money shows what was collected.
+      if (!state.orders.some((o) => o.purpose === 'appointment' && o.referenceId === appointment.id)) {
+        state.orders.push({
+          id: newId('ord'),
+          salonId: salon.id,
+          customerId: appointment.customerId,
+          customerName: appointment.customerName,
+          razorpayOrderId: `local_order_${appointment.id}`,
+          paymentId: `local_pay_${appointment.id}`,
+          amount: appointment.totalAmount,
+          amountPaid: appointment.paidAmount,
+          currency: 'INR',
+          purpose: 'appointment',
+          status: appointment.paidAmount >= appointment.totalAmount ? 'paid' : 'failed',
+          mode: 'simulated',
+          referenceId: appointment.id,
+          receipt: null,
+          verifiedAt: t,
+          createdAt: t,
+          offerId: null,
+        });
       }
     }
     if (status === 'cancelled') refundWalletPayment(appointment, 'Cancelled visit refund');

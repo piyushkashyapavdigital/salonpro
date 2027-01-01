@@ -1,5 +1,5 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../../shared/auth';
@@ -15,9 +15,15 @@ export function PlatformAccountScreen() {
   const { user, signOut } = useAuth();
   const { check, checking, currentVersion } = useAppUpdate();
 
+  const confirmSignOut = () =>
+    Alert.alert('Sign out?', 'You will need your mobile number to sign back in.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
+    ]);
+
   return (
     <Screen>
-      <GradientHeader title="Account" subtitle="Platform session and this device" />
+      <GradientHeader title="Account" subtitle="Admin account and this device" />
       <View style={styles.body}>
         <Card>
           <View style={styles.identity}>
@@ -54,7 +60,7 @@ export function PlatformAccountScreen() {
         <Card>
           <Row label="App" value={`${APP_NAME} ${APP_VERSION}`} />
           <Row label="Package" value="com.salonpro.app" />
-          <Button label="Sign out" variant="secondary" onPress={() => void signOut()} style={{ marginTop: space(3) }} />
+          <Button label="Sign out" variant="secondary" onPress={confirmSignOut} style={{ marginTop: space(3) }} />
         </Card>
 
         <Text style={styles.footnote}>

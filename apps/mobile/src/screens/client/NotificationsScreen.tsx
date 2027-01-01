@@ -11,6 +11,7 @@ import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { customer } from '../../shared/endpoints';
+import { isLocalMode } from '../../shared/api';
 import { useAsync } from '../../shared/hooks';
 import { Badge, Banner, Button, Card, Empty, Loading } from '../../shared/components';
 import { colors, font, radius, space, statusColors, STATUS_LABEL } from '../../shared/theme';
@@ -27,7 +28,7 @@ export function NotificationsScreen() {
     setMessage(null);
     try {
       await customer.retryNotification(id);
-      setMessage('Asked the server to send it again.');
+      setMessage(isLocalMode() ? 'Tried again. No message provider is connected on this phone, so nothing was sent.' : 'Asked the server to send it again.');
       await notifications.reload();
     } catch (err) {
       setMessage(err instanceof Error ? err.message : 'Could not retry.');
@@ -52,7 +53,11 @@ export function NotificationsScreen() {
         {message ? <Banner tone="info" message={message} /> : null}
         <Banner
           tone="info"
-          message="A message appears as 'sent' only when the salon's provider accepted it. Without a provider connected, reminders stay 'pending' and nothing is claimed as delivered."
+          message={
+            isLocalMode()
+              ? 'Messages are saved on this phone. No SMS, WhatsApp or push message is sent.'
+              : "A message appears as 'sent' only when the salon's provider accepted it. Without a provider connected, reminders stay 'pending' and nothing is claimed as delivered."
+          }
         />
 
         {notifications.loading && !notifications.data ? (
@@ -73,7 +78,9 @@ export function NotificationsScreen() {
                   />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.stage}>{item.stage ? item.stage.replace(/^day/, 'Day ') : item.template.replace(/_/g, ' ')}</Text>
+                  <Text style={styles.stage}>
+                    {item.stage ? item.stage.replace(/^day/, 'Day ') : item.template.replace(/_/g, ' ')}
+                  </Text>
                   <Text style={styles.when}>
                     {item.sentAt ? `Sent ${formatDateTime(item.sentAt)}` : `Scheduled ${formatDateTime(item.scheduledAt)}`} ·{' '}
                     {relativeTime(item.sentAt ?? item.scheduledAt)}

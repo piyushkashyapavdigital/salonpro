@@ -8,8 +8,7 @@ import { resolveServices, toCoupon, totalDuration, subtotalOf, validateCoupon } 
 import { readSettings } from '../services/settings';
 import { getOrderByRazorpayId } from '../services/payments';
 import { verifyAttributionToken } from '../services/referral';
-import { integrations } from '../env';
-import { PAYMENT_MODE } from '../services/payments';
+import { PAYMENT_MODE, paymentsAvailable } from '../services/payments';
 
 export const catalogRouter = new Router();
 
@@ -28,8 +27,8 @@ catalogRouter.get(
         ...salon,
         settings: readSettings(salon.settings),
       },
-      integrations,
-      payments: { mode: PAYMENT_MODE },
+      /* Only what the checkout UI needs — never the integration map. */
+      payments: { mode: PAYMENT_MODE, configured: paymentsAvailable() },
     });
   }),
 );
@@ -76,10 +75,13 @@ catalogRouter.get(
     const staff = await staffForBranch(branchId, includeInactive);
     const rows = [];
     for (const s of staff) {
-      const staffRow = (await one<{ workingHours: string; commissionRules: string; salonId: string }>(
-        'SELECT workingHours, commissionRules, salonId FROM staff WHERE id = ?',
+      const staffRow = await one<{ workingHours: string; salonId: string; branchId: string }>(
+        'SELECT workingHours, salonId, branchId FROM staff WHERE id = ? AND salonId = ? AND branchId = ?',
         s.id,
-      ))!;
+        salonId,
+        branchId,
+      );
+      if (!staffRow) continue;
       rows.push({
         id: s.id,
         name: s.name,
@@ -87,7 +89,6 @@ catalogRouter.get(
         branchId: s.branchId,
         status: s.status,
         workingHours: parseJson(staffRow.workingHours, {}),
-        commissionRules: parseJson(staffRow.commissionRules, {}),
       });
     }
     res.json({ staff: rows });
@@ -111,6 +112,15 @@ catalogRouter.get(
     const salonId = await scopedSalonId(req.auth!);
     const branch = await one('SELECT id FROM branches WHERE id = ? AND salonId = ?', query.branchId, salonId);
     if (!branch) throw notFound('Branch not found.');
+    if (query.staffId) {
+      const staff = await one<{ id: string }>(
+        "SELECT id FROM staff WHERE id = ? AND salonId = ? AND branchId = ? AND status = 'active'",
+        query.staffId,
+        salonId,
+        query.branchId,
+      );
+      if (!staff) throw notFound('Staff member not found at this branch.');
+    }
     const serviceIds = query.serviceIds.split(',').filter(Boolean);
     const services = await resolveServices(salonId, query.branchId, serviceIds);
     const settings = readSettings(
@@ -219,9 +229,18 @@ catalogRouter.get(
 
 catalogRouter.get(
   '/payment-status/:razorpayOrderId',
+  requireAuth,
   handler(async (req, res) => {
     const order = await getOrderByRazorpayId(req.params.razorpayOrderId!);
     if (!order) throw notFound('Payment order not found.');
+    const auth = req.auth!;
+    const isOwner = order.customerId === auth.id;
+    const isSalonStaff =
+      auth.role !== 'customer' &&
+      (auth.role === 'super_admin' ||
+        (auth.salonId === order.salonId &&
+          (auth.permissions.includes('salon.payment.read') || auth.permissions.includes('salon.payment.collect'))));
+    if (!isOwner && !isSalonStaff) throw notFound('Payment order not found.');
     res.json({ status: order.status, amountPaid: order.amountPaid, mode: order.mode });
   }),
 );

@@ -30,11 +30,13 @@ export async function preferences(customerId: string): Promise<NotificationPrefe
       quietHoursEnd: row.quietHoursEnd,
     };
   }
+  /* No row means the customer never opted in: marketing channels stay off
+   * until they explicitly consent. */
   return {
     customerId,
-    whatsappConsent: true,
-    pushEnabled: true,
-    promotionalConsent: true,
+    whatsappConsent: false,
+    pushEnabled: false,
+    promotionalConsent: false,
     quietHoursStart: '21:00',
     quietHoursEnd: '09:00',
   };

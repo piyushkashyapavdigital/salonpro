@@ -20,7 +20,7 @@
  */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ApiErrorShape } from '../core';
-import { BUILD_API_BASE } from '../config';
+import { BUILD_API_BASE, isDevBuild } from '../config';
 import { ApiError } from './apiError';
 import { localRequest } from './local';
 import { getSecureItem, migrateLegacyItem, setSecureItem } from './secureStore';
@@ -36,22 +36,54 @@ const BASE_KEY = 'salonpro.apiBase';
 
 /**
  * Normalise what a person types:
- * `192.168.1.34:4000` → `http://192.168.1.34:4000`,
+ * `192.168.1.34:4000` → `http://192.168.1.34:4000` in development,
  * `https://salon.example.com/api/` → `https://salon.example.com`.
  * An empty value means "no server — work on this phone".
+ *
+ * Release builds reject `http://` and assume `https://` for bare hosts so a
+ * bearer token can never be sent over cleartext.
  */
 export function normalizeApiBase(input: string): string {
   const trimmed = input.trim().replace(/\/+$/, '');
   if (!trimmed) return '';
-  const withScheme = /^https?:\/\//i.test(trimmed) ? trimmed : `http://${trimmed}`;
-  return withScheme.replace(/\/api$/i, '');
+  const dev = isDevBuild();
+  const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(trimmed);
+  if (scheme && !/^https?$/i.test(scheme[1])) {
+    throw new Error('Only http:// and https:// server addresses are supported.');
+  }
+  const explicitHttp = /^http:\/\//i.test(trimmed);
+  if (explicitHttp && !dev) {
+    throw new Error('Server addresses must use https:// in release builds.');
+  }
+  const explicitHttps = /^https:\/\//i.test(trimmed);
+  const withScheme =
+    explicitHttp || explicitHttps ? trimmed : `${dev ? 'http' : 'https'}://${trimmed}`;
+  const normalized = withScheme.replace(/\/api$/i, '');
+  if (!/^https?:\/\/[^\s/]+/i.test(normalized)) {
+    throw new Error('Enter a valid server address.');
+  }
+  if (!dev && !/^https:\/\//i.test(normalized)) {
+    throw new Error('Server addresses must use https:// in release builds.');
+  }
+  return normalized;
 }
 
+/** An old/incorrect build default must not downgrade release traffic to HTTP. */
+function allowBuildBase(base: string): string {
+  if (!base) return '';
+  try {
+    return normalizeApiBase(base);
+  } catch {
+    return '';
+  }
+}
+
+const DEFAULT_API_BASE = allowBuildBase(BUILD_API_BASE);
 let cachedBase: string | null = null;
 
 /** The API address in use right now: the phone's own setting, else the build default. */
 export function getApiBase(): string {
-  return cachedBase ?? BUILD_API_BASE;
+  return cachedBase ?? DEFAULT_API_BASE;
 }
 
 /** True when there is no server address: the app uses the on-phone engine. */
@@ -63,7 +95,32 @@ export function isLocalMode(): boolean {
 export async function initApiBase(): Promise<void> {
   try {
     const stored = await AsyncStorage.getItem(BASE_KEY);
-    cachedBase = stored && stored.length > 0 ? stored : null;
+    if (!stored) {
+      cachedBase = null;
+      return;
+    }
+    try {
+      const clean = normalizeApiBase(stored);
+      cachedBase = clean && clean !== DEFAULT_API_BASE ? clean : null;
+      if (!cachedBase) {
+        try {
+          await AsyncStorage.removeItem(BASE_KEY);
+        } catch {
+          /* ignore */
+        }
+      }
+    } catch {
+      // An address saved by an older build may no longer be allowed (for
+      // example http:// in a release build). Drop it and clear the session
+      // that was bound to it so the token is never sent to another server.
+      cachedBase = null;
+      try {
+        await AsyncStorage.removeItem(BASE_KEY);
+      } catch {
+        /* ignore */
+      }
+      await clearStoredToken();
+    }
   } catch {
     cachedBase = null;
   }
@@ -72,12 +129,19 @@ export async function initApiBase(): Promise<void> {
 /** Store (or clear, with `null`) the phone's server address. */
 export async function setApiBase(base: string | null): Promise<void> {
   const clean = normalizeApiBase(base ?? '');
-  cachedBase = clean && clean !== BUILD_API_BASE ? clean : null;
+  const nextBase = clean && clean !== DEFAULT_API_BASE ? clean : null;
+  const changed = (nextBase ?? DEFAULT_API_BASE) !== getApiBase();
+  cachedBase = nextBase;
   try {
     if (cachedBase) await AsyncStorage.setItem(BASE_KEY, cachedBase);
     else await AsyncStorage.removeItem(BASE_KEY);
   } catch {
     /* storage unavailable — the session keeps the build default */
+  }
+  if (changed) {
+    // A token belongs to one server only.
+    await clearStoredToken();
+    for (const listener of signOutListeners) listener();
   }
 }
 
@@ -95,10 +159,19 @@ export interface ServerCheck {
  * Ask an address whether it is a SalonPro API before committing to it. A
  * captive portal or someone else's server must not be accepted as "connected",
  * so the answer has to be a real `/api/health` with `ok: true`. Plain http is
- * allowed so a server on the salon's own computer (local network) works.
+ * allowed in development builds so a server on the salon's own computer (local
+ * network) works; release builds require https.
  */
 export async function checkApiBase(input: string): Promise<ServerCheck> {
-  const base = normalizeApiBase(input);
+  let base: string;
+  try {
+    base = normalizeApiBase(input);
+  } catch (error) {
+    return {
+      ok: false,
+      message: error instanceof Error ? error.message : 'Enter a valid server address.',
+    };
+  }
   if (!base) return { ok: false, message: 'Enter your salon server address first.' };
 
   const controller = new AbortController();
@@ -155,6 +228,19 @@ export async function setToken(token: string | null): Promise<void> {
   } catch {
     /* the session simply will not persist */
   }
+  if (token === null) {
+    // Also drop any plaintext copy left behind by an older build.
+    try {
+      await AsyncStorage.removeItem(TOKEN_KEY);
+    } catch {
+      /* ignore */
+    }
+  }
+}
+
+/** Remove the token from memory, secure storage, and any legacy plaintext copy. */
+async function clearStoredToken(): Promise<void> {
+  await setToken(null);
 }
 
 type Listener = () => void;

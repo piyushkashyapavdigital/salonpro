@@ -6,7 +6,7 @@
  * appointment afterwards, so a role that is not allowed to do something gets the
  * server's own refusal instead of a button that lies.
  */
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -148,6 +148,14 @@ const NEXT_STEPS: Record<string, { label: string; status: string }[]> = {
   in_progress: [{ label: 'Complete', status: 'completed' }],
 };
 
+const STATUS_DONE: Record<string, string> = {
+  confirmed: 'Booking confirmed.',
+  checked_in: 'Customer checked in.',
+  in_progress: 'Service started.',
+  completed: 'Visit completed and payment recorded.',
+  cancelled: 'Visit cancelled.',
+};
+
 export function AppointmentDetailScreen() {
   const navigation = useNavigation<any>();
   const route = useRoute<RouteProp<{ AppointmentDetail: { id: string } }, 'AppointmentDetail'>>();
@@ -158,6 +166,7 @@ export function AppointmentDetailScreen() {
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [paymentMethod, setPaymentMethod] = useState<'cash' | 'upi_card' | 'wallet' | 'pay_at_salon'>('cash');
+  const scrollRef = useRef<React.ElementRef<typeof ScrollView>>(null);
 
   const appointment = detail.data?.appointment as Appointment | undefined;
   const canAct = user && ['salon_owner', 'branch_manager', 'receptionist', 'super_admin'].includes(user.role);
@@ -171,12 +180,14 @@ export function AppointmentDetailScreen() {
     try {
       await admin.setAppointmentStatus(appointment.id, {
         status,
-        ...(status === 'completed' ? { paymentMethod } : {}),
+        ...(status === 'completed' && appointment.paymentStatus !== 'paid' ? { paymentMethod } : {}),
       });
-      setMessage(`Marked ${STATUS_LABEL[status] ?? status}.`);
+      setMessage(STATUS_DONE[status] ?? 'Status updated.');
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
       await detail.reload();
     } catch (err) {
       setError(errorMessage(err));
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
     } finally {
       setBusy(null);
     }
@@ -185,7 +196,7 @@ export function AppointmentDetailScreen() {
   const markNoShow = () => {
     if (!appointment) return;
     Alert.alert('Mark as no-show?', 'This records that the customer did not turn up.', [
-      { text: 'Back', style: 'cancel' },
+      { text: 'Cancel', style: 'cancel' },
       {
         text: 'Mark no-show',
         style: 'destructive',
@@ -194,10 +205,12 @@ export function AppointmentDetailScreen() {
           setError(null);
           try {
             await admin.markNoShow(appointment.id);
-            setMessage('Marked no-show.');
+            setMessage('Marked as no-show.');
+            scrollRef.current?.scrollTo({ y: 0, animated: true });
             await detail.reload();
           } catch (err) {
             setError(errorMessage(err));
+            scrollRef.current?.scrollTo({ y: 0, animated: true });
           } finally {
             setBusy(null);
           }
@@ -215,7 +228,7 @@ export function AppointmentDetailScreen() {
         <Text style={styles.title}>Appointment</Text>
       </View>
 
-      <ScrollView contentContainerStyle={styles.body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+      <ScrollView ref={scrollRef} contentContainerStyle={styles.body} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         {error ? <Banner tone="error" title="Not changed" message={error} /> : null}
         {message ? <Banner tone="success" message={message} /> : null}
 
@@ -245,8 +258,13 @@ export function AppointmentDetailScreen() {
                 <Row label="Subtotal" value={formatMoney(appointment.subtotal)} />
                 {appointment.discount > 0 ? <Row label="Discount" value={`− ${formatMoney(appointment.discount)}`} /> : null}
                 <Row label="Total" value={formatMoney(appointment.totalAmount)} emphasis />
-                <Row label="Paid" value={formatMoney(appointment.paidAmount)} />
-                {appointment.paymentMethod ? <Row label="Method" value={appointment.paymentMethod.replace(/_/g, ' ')} /> : null}
+                {appointment.paidAmount > 0 ? <Row label="Paid" value={formatMoney(appointment.paidAmount)} /> : null}
+                {appointment.paidAmount < appointment.totalAmount ? (
+                  <Row label="Due" value={formatMoney(appointment.totalAmount - appointment.paidAmount)} />
+                ) : null}
+                {appointment.paymentMethod && appointment.paidAmount > 0 ? (
+                  <Row label="Method" value={appointment.paymentMethod.replace(/_/g, ' ')} />
+                ) : null}
               </View>
             </Card>
 
@@ -272,7 +290,7 @@ export function AppointmentDetailScreen() {
                 <Card>
                   {canAct ? (
                     <>
-                      {appointment.status === 'in_progress' || appointment.status === 'checked_in' ? (
+                      {(appointment.status === 'in_progress' || appointment.status === 'checked_in') && appointment.paymentStatus !== 'paid' ? (
                         <>
                           <Text style={styles.payLabel}>How was the bill settled?</Text>
                           <View style={styles.payRow}>
@@ -328,8 +346,8 @@ export function AppointmentDetailScreen() {
                 <SectionTitle title="Move this visit" />
                 <Card>
                   <Text style={styles.note}>
-                    The server has no separate admin reschedule, so moving a visit releases this slot and books the new one —
-                    the same result for the customer, and nothing silently edited.
+                    Moving a visit releases this slot and books the new time with the same customer and services — the
+                    customer is told the old visit was cancelled.
                   </Text>
                   <Button
                     label={busy === 'move' ? 'Releasing the slot…' : 'Cancel & rebook'}

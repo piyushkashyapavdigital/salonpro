@@ -6,7 +6,7 @@
  * owner login and the standard wallet top-up offers, then signs the owner in.
  */
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
@@ -19,7 +19,7 @@ import type { AuthStackParamList } from '../navigation';
 
 export function AddSalonScreen() {
   const navigation = useNavigation<any>();
-  const route = useRoute<RouteProp<AuthStackParamList, 'AddSalon'>>();
+  const route = useRoute<RouteProp<AuthStackParamList, 'AddSalonAuth'>>();
   const { user, signIn } = useAuth();
   const signedIn = Boolean(user);
 
@@ -62,7 +62,10 @@ export function AddSalonScreen() {
         branchName: branchName.trim() || undefined,
       });
       await signIn(session);
-      if (signedIn) navigation.goBack();
+      if (signedIn) {
+        const notice = (session as { notice?: string }).notice ?? 'The new salon is ready on this phone.';
+        Alert.alert('Salon added', notice, [{ text: 'OK', onPress: () => navigation.goBack() }]);
+      }
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -85,7 +88,7 @@ export function AddSalonScreen() {
             <Text style={styles.title}>Set up your salon</Text>
             <Text style={styles.subtitle}>
               {signedIn
-                ? 'Add another salon to your login. It opens straight away.'
+                ? 'Add another salon. With your own mobile number, this Salon login opens the new salon. With another owner’s number, that owner gets a new login.'
                 : 'Create your salon and sign in as its owner. Everything is saved on this phone.'}
             </Text>
 

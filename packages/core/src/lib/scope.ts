@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { Request } from './router';
-import { all, one } from '../db';
-import { forbidden, notFound } from './http';
+import { all } from '../db';
+import { badRequest, forbidden } from './http';
 
 /**
  * Branch/salon scoping for every admin request.
@@ -18,13 +18,13 @@ export async function SCOPED(req: Request): Promise<{ salonId: string; branchIds
 
   if (auth.role === 'super_admin' && requestedSalon) {
     salonId = requestedSalon;
-  } else if (auth.role === 'super_admin' && !auth.salonId) {
-    /* Platform admins may use the first salon as a convenience; every other
-     * account must carry its own salon. Never fall back to "the first salon"
-     * for a tenant user — that would silently widen their scope. */
-    const salon = await one<{ id: string }>('SELECT id FROM salons LIMIT 1');
-    if (!salon) throw notFound('No salon is configured yet.');
-    salonId = salon.id;
+  } else if (auth.role === 'super_admin' && auth.salonId) {
+    salonId = auth.salonId;
+  } else if (auth.role === 'super_admin') {
+    /* Platform sessions are not implicitly scoped to any tenant. Salon-specific
+     * routes require an explicit salonId instead of falling back to the first
+     * salon in the database. */
+    throw badRequest('Specify a salonId for this salon-specific request.');
   } else if (auth.salonId) {
     salonId = auth.salonId;
   } else {

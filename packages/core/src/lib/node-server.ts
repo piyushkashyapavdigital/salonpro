@@ -30,6 +30,8 @@ export function createNodeServer(): Server {
         url: nodeReq.url ?? '/',
         headers: headersOf(nodeReq as never),
         body: Buffer.concat(chunks),
+        /* The real socket peer address — never a client-supplied header. */
+        ip: nodeReq.socket.remoteAddress ?? undefined,
       });
 
       nodeRes.writeHead(out.status, out.headers);

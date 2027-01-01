@@ -1,52 +1,60 @@
 import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import './globals.css';
+import { Providers } from './providers';
 
-/* Bundled, not fetched at runtime: the wordmark and the review page must look
- * identical on a slow phone in a salon with one bar of signal. */
-const serif = localFont({
+/* Bundled, not fetched at runtime: the workspace must look identical on a
+ * slow phone in a salon with one bar of signal. */
+const sans = localFont({
   src: [
-    { path: './fonts/InstrumentSerif-Regular.ttf', weight: '400', style: 'normal' },
-    { path: './fonts/InstrumentSerif-Italic.ttf', weight: '400', style: 'italic' },
+    { path: './fonts/Satoshi-400.woff2', weight: '400', style: 'normal' },
+    { path: './fonts/Satoshi-500.woff2', weight: '500', style: 'normal' },
+    { path: './fonts/Satoshi-700.woff2', weight: '700', style: 'normal' },
+    { path: './fonts/Satoshi-900.woff2', weight: '900', style: 'normal' },
   ],
-  variable: '--font-serif',
+  variable: '--font-satoshi',
   display: 'swap',
+  fallback: ['ui-sans-serif', 'system-ui', 'sans-serif'],
 });
 
-const sans = localFont({
-  src: [{ path: './fonts/Manrope.ttf', weight: '200 800', style: 'normal' }],
-  variable: '--font-sans',
+const display = localFont({
+  src: [
+    { path: './fonts/ClashDisplay-500.woff2', weight: '500', style: 'normal' },
+    { path: './fonts/ClashDisplay-600.woff2', weight: '600', style: 'normal' },
+  ],
+  variable: '--font-clash',
   display: 'swap',
+  fallback: ['Satoshi', 'ui-sans-serif', 'system-ui', 'sans-serif'],
 });
 
 export const metadata: Metadata = {
   metadataBase: new URL('https://salonpro-rosy.vercel.app'),
   title: {
-    default: 'SalonPro — every chair, one quiet app',
+    default: 'SalonPro — Salon operations',
     template: '%s · SalonPro',
   },
   description:
-    'Bookings, walk-ins, wallets, private reviews and the numbers that matter — one app for the client, the salon and the platform.',
+    'Run the salon floor, manage bookings and clients, and keep every salon on this device in one workspace.',
   applicationName: 'SalonPro',
   openGraph: {
-    title: 'SalonPro — every chair, one quiet app',
-    description: 'The salon operating system: clients, team and platform in one place.',
+    title: 'SalonPro — Salon operations',
+    description: 'Bookings, clients, payments and team tools in one workspace.',
     type: 'website',
   },
-  /* The icon, apple-icon and favicon files next to this layout are picked up
-     automatically by Next's metadata file convention. */
 };
 
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  themeColor: '#F2EDE4',
+  themeColor: '#f2f3f0',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${serif.variable} ${sans.variable}`}>
-      <body>{children}</body>
+    <html lang="en" className={`${sans.variable} ${display.variable}`}>
+      <body>
+        <Providers>{children}</Providers>
+      </body>
     </html>
   );
 }

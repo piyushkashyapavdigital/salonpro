@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { audit } from '../auth';
 import { one, run, tx } from '../db';
-import { badRequest, conflict } from '../lib/http';
+import { badRequest, conflict, notFound } from '../lib/http';
 import { env, integrations } from '../env';
 import { getOrCreateWallet, postEntry } from './wallet';
 import { reverseIfQualifyingCancelled } from './referral';
@@ -15,65 +15,176 @@ export interface RefundArgs {
   paymentOrderId?: string;
   appointmentId?: string;
   toWallet?: boolean;
+  idempotencyKey?: string;
+}
+
+const REFUND_IDEMPOTENCY_RE = /^[A-Za-z0-9._:-]{8,80}$/;
+
+async function reservedRefundAmount(paymentOrderId: string): Promise<number> {
+  const row = await one<{ total: number }>(
+    "SELECT COALESCE(SUM(amount),0) AS total FROM refunds WHERE paymentOrderId = ? AND status IN ('processed','pending')",
+    paymentOrderId,
+  );
+  return Number(row?.total ?? 0);
+}
+
+async function reservedAppointmentRefundAmount(appointmentId: string): Promise<number> {
+  const row = await one<{ total: number }>(
+    "SELECT COALESCE(SUM(amount),0) AS total FROM refunds WHERE appointmentId = ? AND status IN ('processed','pending')",
+    appointmentId,
+  );
+  return Number(row?.total ?? 0);
+}
+
+function refundResultFromRow(row: Record<string, any>, note = 'Refund already processed') {
+  return {
+    refund: {
+      id: row.id,
+      amount: row.amount,
+      status: row.status,
+      note,
+      walletTransactionId: row.walletTransactionId ?? null,
+      providerRefundId: row.providerRefundId ?? null,
+    },
+  };
 }
 
 /**
  * Refund a payment.
  *
- * A wallet credit is an append-only ledger entry with an idempotency key, so a
- * double-click on "Refund" cannot pay twice. Live Razorpay refunds are only
- * attempted when keys are configured.
+ * Rules enforced here:
+ *  - A refund must resolve to a real paid payment (or an appointment with a
+ *    paid balance) owned by the given customer inside the actor's salon.
+ *  - The refundable amount is `amountPaid` minus processed *and* pending
+ *    refunds, so a double click or repeated request can never over-refund.
+ *  - Live Razorpay payments are refunded to the source through Razorpay and
+ *    are never also credited to a wallet. Simulated/cash refunds can only move
+ *    to the wallet when explicitly requested (`toWallet: true`).
+ *  - Wallet credits use a unique ledger idempotency key per refund row.
  */
 export async function refundPayment(args: RefundArgs) {
-  const order = args.paymentOrderId
-    ? await one<Record<string, any>>('SELECT * FROM payment_orders WHERE id = ? AND salonId = ?', args.paymentOrderId, args.salonId)
-    : args.appointmentId
-      ? await one<Record<string, any>>(
-          "SELECT * FROM payment_orders WHERE referenceId = ? AND salonId = ? ORDER BY createdAt DESC LIMIT 1",
-          args.appointmentId,
-          args.salonId,
-        )
-      : null;
-
-  /* A refund must point at a real payment owned by this customer. Without an
-   * order, only a completed appointment of that same customer can be refunded,
-   * and never for more than the appointment was worth. */
-  if (order && order.customerId !== args.customerId) {
-    throw badRequest('That payment does not belong to this customer.');
+  if (!Number.isFinite(args.amount) || !Number.isInteger(args.amount) || args.amount <= 0) {
+    throw badRequest('Refund amount must be a positive whole number of paise.');
   }
-  if (!order) {
-    if (!args.appointmentId) {
-      throw badRequest('Choose the payment or appointment to refund.');
-    }
-    const appt = await one<Record<string, any>>(
-      'SELECT * FROM appointments WHERE id = ? AND salonId = ? AND customerId = ?',
+  const rawKey = args.idempotencyKey ?? null;
+  if (rawKey !== null && !REFUND_IDEMPOTENCY_RE.test(rawKey)) {
+    throw badRequest('Idempotency keys must be 8-80 characters of letters, digits, dot, underscore, colon or hyphen.');
+  }
+  const scopedKey = rawKey ? `${args.salonId}:refund:${rawKey}` : null;
+  if (scopedKey) {
+    const existing = await one<Record<string, any>>('SELECT * FROM refunds WHERE idempotencyKey = ?', scopedKey);
+    if (existing) return refundResultFromRow(existing, 'Refund replay — no new money moved');
+  }
+
+  let order: Record<string, any> | null = null;
+  let appointment: Record<string, any> | null = null;
+  let appointmentId: string | null = args.appointmentId ?? null;
+
+  if (args.appointmentId) {
+    appointment = (await one<Record<string, any>>(
+      'SELECT * FROM appointments WHERE id = ? AND salonId = ?',
       args.appointmentId,
       args.salonId,
-      args.customerId,
-    );
-    if (!appt) throw badRequest('That appointment does not belong to this customer.');
-    if (appt.paidAmount <= 0) throw badRequest('That appointment has no paid amount to refund.');
-    if (args.amount > appt.paidAmount) {
-      throw conflict(`You can refund at most \u20b9${(appt.paidAmount / 100).toFixed(2)} on that appointment.`);
+    )) ?? null;
+    if (!appointment) throw notFound('That appointment does not belong to this salon.');
+    if (appointment.customerId !== args.customerId) {
+      throw badRequest('That appointment does not belong to this customer.');
     }
   }
 
-  const refundable = order ? order.amountPaid - (await refundedAmount(order.id)) : Number.MAX_SAFE_INTEGER;
-  if (order && args.amount > refundable) {
-    throw conflict(`You can refund at most \u20b9${(refundable / 100).toFixed(2)} on that payment.`);
+  if (args.paymentOrderId) {
+    order = (await one<Record<string, any>>(
+      'SELECT * FROM payment_orders WHERE id = ? AND salonId = ?',
+      args.paymentOrderId,
+      args.salonId,
+    )) ?? null;
+    if (!order) throw notFound('That payment does not belong to this salon.');
+    if (order.customerId !== args.customerId) {
+      throw badRequest('That payment does not belong to this customer.');
+    }
+    if (order.purpose === 'appointment') {
+      if (appointmentId && order.referenceId !== appointmentId) {
+        throw badRequest('That payment is for a different appointment.');
+      }
+      if (!appointmentId && order.referenceId) appointmentId = order.referenceId;
+    } else if (appointmentId) {
+      throw badRequest('A wallet recharge cannot be linked to an appointment refund.');
+    }
+    if (!order.referenceId && appointmentId) {
+      /* A paid appointment must be validated in this salon/customer even when
+       * the order has no appointment reference. */
+      appointment = (await one<Record<string, any>>(
+        'SELECT * FROM appointments WHERE id = ? AND salonId = ? AND customerId = ?',
+        appointmentId,
+        args.salonId,
+        args.customerId,
+      )) ?? null;
+      if (!appointment) throw badRequest('That appointment does not belong to this customer.');
+    }
+  } else {
+    if (!appointment) {
+      if (!args.appointmentId) throw badRequest('Choose the paid payment or appointment to refund.');
+      throw notFound('That appointment does not belong to this salon.');
+    }
+    /* Only appointment-linked paid orders can be chosen without a paymentOrderId. */
+    order = (await one<Record<string, any>>(
+      "SELECT * FROM payment_orders WHERE referenceId = ? AND salonId = ? AND customerId = ? AND purpose = 'appointment' AND status IN ('paid','partially_refunded') ORDER BY createdAt DESC LIMIT 1",
+      appointment.id,
+      args.salonId,
+      args.customerId,
+    )) ?? null;
+  }
+
+  if (order) {
+    if (!['paid', 'partially_refunded'].includes(String(order.status))) {
+      throw badRequest('Only a paid payment can be refunded.');
+    }
+    if (Number(order.amountPaid) <= 0) throw badRequest('That payment has no paid amount to refund.');
+  } else if (appointment) {
+    if (appointment.paymentStatus !== 'paid' && appointment.paymentStatus !== 'partially_paid') {
+      throw badRequest('That appointment has no paid amount to refund.');
+    }
+    if (Number(appointment.paidAmount) <= 0) throw badRequest('That appointment has no paid amount to refund.');
+  } else {
+    throw badRequest('Choose the paid payment or appointment to refund.');
+  }
+
+  if (appointmentId && !appointment) {
+    appointment = (await one<Record<string, any>>(
+      'SELECT * FROM appointments WHERE id = ? AND salonId = ? AND customerId = ?',
+      appointmentId,
+      args.salonId,
+      args.customerId,
+    )) ?? null;
+    if (!appointment) throw badRequest('That appointment does not belong to this customer.');
+  }
+
+  const refundable = order
+    ? Number(order.amountPaid) - (await reservedRefundAmount(order.id))
+    : Number(appointment!.paidAmount) - (await reservedAppointmentRefundAmount(appointment!.id));
+  if (args.amount > refundable) {
+    throw conflict(`You can refund at most \u20b9${(Math.max(0, refundable) / 100).toFixed(2)} on that payment.`);
+  }
+
+  const isLiveProviderRefund = Boolean(order && order.mode !== 'simulated' && order.status !== 'failed');
+  if (!isLiveProviderRefund && args.toWallet !== true) {
+    throw badRequest('Wallet refunds must be explicitly requested with toWallet: true. Live payments are refunded to the original payment method.');
   }
 
   let providerRefundId: string | null = null;
   let status: 'processed' | 'pending' | 'failed' = 'processed';
   let note = 'Wallet credit issued';
 
-  if (order && order.status === 'paid' && order.mode !== 'simulated') {
+  if (isLiveProviderRefund) {
     if (!integrations.razorpayLive) {
       status = 'pending';
       note = 'razorpay_not_configured — recorded as pending, no money moved';
+    } else if (!order!.paymentId) {
+      status = 'failed';
+      note = 'missing_provider_payment_id';
     } else {
       try {
-        const res = await fetch(`https://api.razorpay.com/v1/payments/${order.paymentId}/refund`, {
+        const res = await fetch(`https://api.razorpay.com/v1/payments/${order!.paymentId}/refund`, {
           method: 'POST',
           headers: {
             'content-type': 'application/json',
@@ -85,9 +196,10 @@ export async function refundPayment(args: RefundArgs) {
           status = 'failed';
           note = `razorpay_refund_failed_${res.status}`;
         } else {
-          const data = (await res.json()) as { id?: string };
+          const data = (await res.json()) as { id?: string; status?: string };
           providerRefundId = data.id ?? null;
-          note = `Razorpay refund ${providerRefundId}`;
+          status = data.status === 'failed' ? 'failed' : 'processed';
+          note = `Razorpay refund ${providerRefundId ?? ''}`.trim();
         }
       } catch (err) {
         status = 'failed';
@@ -97,14 +209,39 @@ export async function refundPayment(args: RefundArgs) {
   }
 
   return tx(async () => {
+    if (scopedKey) {
+      const replay = await one<Record<string, any>>('SELECT * FROM refunds WHERE idempotencyKey = ?', scopedKey);
+      if (replay) return refundResultFromRow(replay, 'Refund replay — no new money moved');
+    }
+
+    /* Re-check the capacity inside the transaction to close the race window. */
+    const currentOrder = order
+      ? await one<Record<string, any>>('SELECT * FROM payment_orders WHERE id = ? AND salonId = ?', order.id, args.salonId)
+      : null;
+    if (currentOrder) {
+      const capacity = Number(currentOrder.amountPaid) - (await reservedRefundAmount(currentOrder.id));
+      if (args.amount > capacity) {
+        throw conflict(`You can refund at most \u20b9${(Math.max(0, capacity) / 100).toFixed(2)} on that payment.`);
+      }
+    } else if (appointment) {
+      const currentAppt = await one<Record<string, any>>(
+        'SELECT * FROM appointments WHERE id = ? AND salonId = ? AND customerId = ?',
+        appointment.id,
+        args.salonId,
+        args.customerId,
+      );
+      if (!currentAppt) throw notFound('That appointment does not belong to this salon.');
+      const capacity = Number(currentAppt.paidAmount) - (await reservedAppointmentRefundAmount(currentAppt.id));
+      if (args.amount > capacity) {
+        throw conflict(`You can refund at most \u20b9${(Math.max(0, capacity) / 100).toFixed(2)} on that appointment.`);
+      }
+    }
+
     const refundId = crypto.randomUUID();
     const now = new Date().toISOString();
     let walletTransactionId: string | null = null;
 
-    /* A live payment goes back to the source through Razorpay. Crediting the
-     * wallet as well would refund the same money twice. Only simulated orders
-     * (and order-less appointment refunds) move money to the wallet. */
-    const creditWallet = status === 'processed' && args.toWallet !== false && (!order || order.mode === 'simulated');
+    const creditWallet = status === 'processed' && !isLiveProviderRefund;
     if (creditWallet) {
       const wallet = await getOrCreateWallet(args.salonId, args.customerId);
       const entry = await postEntry({
@@ -114,8 +251,8 @@ export async function refundPayment(args: RefundArgs) {
         type: 'refund',
         amount: args.amount,
         balanceType: 'cash',
-        idempotencyKey: `refund_${order?.id ?? args.appointmentId ?? wallet.id}_${args.amount}`,
-        referenceId: order?.paymentId ?? args.appointmentId ?? null,
+        idempotencyKey: `refund_${refundId}`,
+        referenceId: order?.paymentId ?? order?.id ?? appointmentId ?? null,
         reason: args.reason,
         actorId: args.actorId,
       });
@@ -123,11 +260,11 @@ export async function refundPayment(args: RefundArgs) {
     }
 
     await run(
-      `INSERT INTO refunds (id, paymentOrderId, appointmentId, customerId, salonId, amount, reason, status, actorId, walletTransactionId, createdAt)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO refunds (id, paymentOrderId, appointmentId, customerId, salonId, amount, reason, status, actorId, walletTransactionId, idempotencyKey, providerRefundId, createdAt)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       refundId,
       order?.id ?? null,
-      args.appointmentId ?? null,
+      appointmentId,
       args.customerId,
       args.salonId,
       args.amount,
@@ -135,28 +272,53 @@ export async function refundPayment(args: RefundArgs) {
       status,
       args.actorId,
       walletTransactionId,
+      scopedKey ?? `refund_${refundId}`,
+      providerRefundId,
       now,
     );
 
-    if (order) {
-      const totalRefunded = await refundedAmount(order.id);
-      const nextStatus = totalRefunded >= order.amountPaid ? 'refunded' : 'partially_refunded';
-      if (status === 'processed') {
-        await run('UPDATE payment_orders SET status = ? WHERE id = ?', nextStatus, order.id);
+    if (order && status === 'processed') {
+      const totalRefunded = await reservedRefundAmount(order.id);
+      const nextStatus = totalRefunded >= Number(order.amountPaid) ? 'refunded' : 'partially_refunded';
+      await run('UPDATE payment_orders SET status = ? WHERE id = ? AND salonId = ?', nextStatus, order.id, args.salonId);
+    }
+
+    if (appointmentId && status === 'processed') {
+      const appt = await one<Record<string, any>>(
+        'SELECT * FROM appointments WHERE id = ? AND salonId = ?',
+        appointmentId,
+        args.salonId,
+      );
+      if (appt) {
+        const nextPaid = Math.max(0, Number(appt.paidAmount) - args.amount);
+        const nextPaymentStatus = nextPaid <= 0 ? 'refunded' : 'partially_paid';
+        await run(
+          'UPDATE appointments SET paymentStatus = ?, paidAmount = ?, updatedAt = ? WHERE id = ? AND salonId = ?',
+          nextPaymentStatus,
+          nextPaid,
+          now,
+          appt.id,
+          appt.salonId,
+        );
       }
+      await reverseIfQualifyingCancelled(appointmentId);
     }
 
-    if (args.appointmentId) {
-      await run("UPDATE appointments SET paymentStatus = 'refunded', paidAmount = 0, updatedAt = ? WHERE id = ?", now, args.appointmentId);
-      await reverseIfQualifyingCancelled(args.appointmentId);
-    }
-
-    await audit(args.actorId, 'payment.refund', order ? 'payment_order' : 'appointment', order?.id ?? args.appointmentId ?? refundId, {
-      amount: args.amount,
-      reason: args.reason,
-      status,
-      toWallet: args.toWallet !== false,
-    });
+    await audit(
+      args.actorId,
+      'payment.refund',
+      order ? 'payment_order' : 'appointment',
+      order?.id ?? appointmentId ?? refundId,
+      {
+        amount: args.amount,
+        reason: args.reason,
+        status,
+        toWallet: creditWallet,
+        providerRefundId,
+      },
+      undefined,
+      args.salonId,
+    );
 
     return {
       refund: {
@@ -176,5 +338,5 @@ export async function refundedAmount(paymentOrderId: string): Promise<number> {
     "SELECT COALESCE(SUM(amount),0) AS total FROM refunds WHERE paymentOrderId = ? AND status = 'processed'",
     paymentOrderId,
   );
-  return row?.total ?? 0;
+  return Number(row?.total ?? 0);
 }

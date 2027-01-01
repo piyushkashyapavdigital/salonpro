@@ -104,7 +104,11 @@ export function WalkInScreen() {
         <MaterialIcons name="arrow-back" size={22} color={colors.ink800} onPress={() => navigation.goBack()} />
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>Walk-in booking</Text>
-          <Text style={styles.sub}>{chosen.length ? `${chosen.length} services · ${formatMoney(total)}` : 'Pick the customer and services'}</Text>
+          <Text style={styles.sub}>
+            {chosen.length
+              ? `${chosen.length} service${chosen.length === 1 ? '' : 's'} · ${formatMoney(total)}`
+              : 'Pick the customer and services'}
+          </Text>
         </View>
       </View>
 

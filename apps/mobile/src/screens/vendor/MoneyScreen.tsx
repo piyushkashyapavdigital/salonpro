@@ -119,7 +119,7 @@ export function MoneyScreen() {
               <Loading label="Loading payments…" />
             ) : (payments.data?.orders.length ?? 0) === 0 ? (
               <Card>
-                <Empty icon="💳" title="No payments yet" message="Wallet recharges and online payments appear here." />
+                <Empty icon="💳" title="No payments yet" message="Wallet top-ups and completed visit payments appear here." />
               </Card>
             ) : (
               payments.data!.orders.map((order) => (
@@ -131,7 +131,7 @@ export function MoneyScreen() {
                         {order.customerName ?? 'Customer'} · {formatDateTime(order.createdAt ?? '')}
                       </Text>
                       <Text style={styles.rowMeta}>
-                        {order.mode} · {order.razorpayOrderId.slice(0, 18)}
+                        {isLocalMode() ? 'Saved on this phone' : `${order.mode} · ${order.razorpayOrderId.slice(0, 18)}`}
                       </Text>
                     </View>
                     <View style={{ alignItems: 'flex-end', gap: space(1) }}>

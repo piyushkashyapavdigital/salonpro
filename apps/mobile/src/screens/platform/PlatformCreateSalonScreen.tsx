@@ -41,7 +41,7 @@ export function PlatformCreateSalonScreen() {
       });
       Alert.alert(
         'Salon created',
-        `${created.salon.name} is active with one branch. ${ownerName.trim()} can sign in with ${phone} and the one-time code.`,
+        `${created.salon.name} is ready with one branch. ${ownerName.trim()} can sign in as Salon with ${phone}.`,
         [{ text: 'Done', onPress: () => navigation.goBack() }],
       );
     } catch (err) {
@@ -52,7 +52,7 @@ export function PlatformCreateSalonScreen() {
   };
 
   return (
-    <Screen header={<PageHead title="New salon" subtitle="Creates the tenant, branch and owner" onBack={() => navigation.goBack()} />}>
+    <Screen header={<PageHead title="New salon" subtitle="Salon, branch and owner" onBack={() => navigation.goBack()} />}>
       <View style={styles.body}>
         {error ? <Banner tone="error" title="Could not create the salon" message={error} /> : null}
 
@@ -84,8 +84,7 @@ export function PlatformCreateSalonScreen() {
         <Card>
           <Text style={styles.cardTitle}>Owner</Text>
           <Text style={styles.help}>
-            This creates the owner account in invited state. They sign in with this mobile number and a one-time code; no
-            password is created and no SMS is claimed by this screen.
+            The owner signs in as Salon with this mobile number. No password is needed, and no message is sent.
           </Text>
           <Field label="Owner name" value={ownerName} onChangeText={setOwnerName} placeholder="Nisha Rao" autoCapitalize="words" />
           <Field

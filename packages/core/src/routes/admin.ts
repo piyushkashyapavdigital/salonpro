@@ -74,6 +74,7 @@ function sendCsv(res: import('../lib/router').Response, filename: string, rows: 
 
 adminRouter.get(
   '/overview',
+  requireCapability(can.viewReports, 'Your role cannot view the business overview.'),
   handler(async (req, res) => {
     const { salonId, branchIds } = await scope(req);
     const date = req.query.date ? dateSchema.parse(req.query.date) : isoDate();
@@ -96,6 +97,7 @@ adminRouter.get(
 
 adminRouter.get(
   '/appointments',
+  requireCapability(can.viewAppointments, 'Your role cannot view appointments.'),
   handler(async (req, res) => {
     const { salonId, branchIds } = await scope(req);
     const query = z
@@ -130,6 +132,7 @@ adminRouter.get(
 
 adminRouter.get(
   '/appointments/calendar',
+  requireCapability(can.viewAppointments, 'Your role cannot view the calendar.'),
   handler(async (req, res) => {
     const { salonId, branchIds } = await scope(req);
     const query = z
@@ -137,10 +140,15 @@ adminRouter.get(
       .parse(req.query);
     const scopedBranches = query.branchId ? branchIds.filter((b) => b === query.branchId) : branchIds;
     if (query.branchId && !scopedBranches.length) throw forbidden('You are not authorised for that branch.');
-    const staff = await all(
-      "SELECT s.id, u.name, s.designation, s.branchId FROM staff s JOIN users u ON u.id = s.userId WHERE s.salonId = ? AND s.status = 'active'",
-      salonId,
-    );
+    const staff = scopedBranches.length
+      ? await all(
+          `SELECT s.id, u.name, s.designation, s.branchId FROM staff s JOIN users u ON u.id = s.userId
+            WHERE s.salonId = ? AND s.status = 'active' AND s.branchId IN (${scopedBranches.map(() => '?').join(',')})
+            ORDER BY u.name`,
+          salonId,
+          ...scopedBranches,
+        )
+      : [];
     const appointments = await listAppointments({
       salonId,
       branchIds: scopedBranches,
@@ -150,26 +158,39 @@ adminRouter.get(
     });
     const branch = query.branchId
       ? await one('SELECT * FROM branches WHERE id = ? AND salonId = ?', query.branchId, salonId)
-      : await one('SELECT * FROM branches WHERE salonId = ? ORDER BY name LIMIT 1', salonId);
+      : scopedBranches.length
+        ? await one(
+            `SELECT * FROM branches WHERE salonId = ? AND id IN (${scopedBranches.map(() => '?').join(',')}) ORDER BY name LIMIT 1`,
+            salonId,
+            ...scopedBranches,
+          )
+        : undefined;
     const openingHours = branch ? parseJson(branch.openingHours, fullWeekHours()) : fullWeekHours();
+    const holidays = scopedBranches.length
+      ? await all(
+          `SELECT * FROM holidays WHERE date = ? AND branchId IN (${scopedBranches.map(() => '?').join(',')})`,
+          query.date,
+          ...scopedBranches,
+        )
+      : [];
     res.json({
       date: query.date,
       staff,
       appointments,
       openingHours,
-      holidays: branch
-        ? await all('SELECT * FROM holidays WHERE date = ? AND branchId = ?', query.date, branch.id)
-        : [],
+      holidays,
     });
   }),
 );
 
 adminRouter.get(
   '/appointments/:id',
+  requireCapability(can.viewAppointments, 'Your role cannot view appointments.'),
   handler(async (req, res) => {
     const appt = await getAppointment(req.params.id!);
     if (!appt) throw notFound('Appointment not found.');
-    if (!(await scope(req)).branchIds.includes(appt.branchId)) throw forbidden();
+    const { salonId, branchIds } = await scope(req);
+    if (appt.salonId !== salonId || !branchIds.includes(appt.branchId)) throw forbidden();
     res.json({ appointment: appt });
   }),
 );
@@ -193,21 +214,48 @@ adminRouter.post(
         notes: z.string().max(500).nullable().optional(),
         paymentPreference: z.enum(['wallet', 'online', 'pay_at_salon']).default('pay_at_salon'),
         idempotencyKey: z.string().optional(),
+        marketingConsent: z.boolean().optional(),
       })
       .parse(req.body);
 
-    if (req.auth!.role !== 'super_admin' && !req.auth!.branchIds.includes(body.branchId)) {
+    const { branchIds } = await scope(req);
+    const branchRow = await one<{ id: string }>('SELECT id FROM branches WHERE id = ? AND salonId = ?', body.branchId, salonId);
+    if (!branchRow) throw badRequest('That branch does not belong to this salon.');
+    if (req.auth!.role !== 'super_admin' && !branchIds.includes(body.branchId)) {
       throw forbidden('You are not authorised for that branch.');
     }
 
     let customerId = body.customerId;
-    if (!customerId) {
+    if (customerId) {
+      const target = await one<{ id: string; role: string }>('SELECT id, role FROM users WHERE id = ?', customerId);
+      if (!target || target.role !== 'customer') throw badRequest('That account is not a customer.');
+      const profile = await one<{ salonId: string | null }>('SELECT salonId FROM customer_profiles WHERE customerId = ?', customerId);
+      if (!profile) {
+        await run(
+          'INSERT INTO customer_profiles (customerId, salonId, totalVisits, totalCompletedSpend, preferredServices, marketingConsent, createdAt) VALUES (?,?,?,?,?,?,?)',
+          customerId, salonId, 0, 0, '[]', 0, new Date().toISOString(),
+        );
+      } else if (profile.salonId && profile.salonId !== salonId) {
+        throw forbidden('That customer belongs to another salon.');
+      }
+    } else {
       if (!body.customerPhone || !body.customerName) {
         throw badRequest('Provide an existing customer or a name and phone number for the walk-in.');
       }
       const phone = body.customerPhone.replace(/\D/g, '').slice(-10);
-      const existing = await one<{ id: string }>('SELECT id FROM users WHERE phone = ?', phone);
+      const existing = await one<{ id: string; role: string }>('SELECT id, role FROM users WHERE phone = ?', phone);
       if (existing) {
+        if (existing.role !== 'customer') throw badRequest('That phone number belongs to a staff account.');
+        const profile = await one<{ salonId: string | null }>('SELECT salonId FROM customer_profiles WHERE customerId = ?', existing.id);
+        if (profile?.salonId && profile.salonId !== salonId) {
+          throw forbidden('That customer belongs to another salon.');
+        }
+        if (!profile) {
+          await run(
+            'INSERT INTO customer_profiles (customerId, salonId, totalVisits, totalCompletedSpend, preferredServices, marketingConsent, createdAt) VALUES (?,?,?,?,?,?,?)',
+            existing.id, salonId, 0, 0, '[]', 0, new Date().toISOString(),
+          );
+        }
         customerId = existing.id;
       } else {
         const id = crypto.randomUUID();
@@ -216,7 +264,7 @@ adminRouter.post(
           await run('INSERT INTO users (id, name, phone, role, status, isDemo, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?)',
             id, body.customerName!, phone, 'customer', 'active', 0, now, now);
           await run('INSERT INTO customer_profiles (customerId, salonId, totalVisits, totalCompletedSpend, preferredServices, marketingConsent, createdAt) VALUES (?,?,?,?,?,?,?)',
-            id, salonId, 0, 0, '[]', Number(req.body.marketingConsent !== false), now);
+            id, salonId, 0, 0, '[]', body.marketingConsent === true ? 1 : 0, now);
           await ensureReferralCode(salonId, id);
         });
         customerId = id;
@@ -255,9 +303,13 @@ adminRouter.post(
       .parse(req.body);
     const appt = await getAppointment(req.params.id!);
     if (!appt) throw notFound('Appointment not found.');
-    if (!(await scope(req)).branchIds.includes(appt.branchId)) throw forbidden();
+    const { salonId, branchIds } = await scope(req);
+    if (appt.salonId !== salonId || !branchIds.includes(appt.branchId)) throw forbidden();
     if (req.auth!.role === 'salon_staff' && !['in_progress', 'completed'].includes(body.status)) {
       throw forbidden('Stylists can only start or complete their own appointments.');
+    }
+    if (body.status === 'completed' && req.auth!.role === 'salon_staff' && !['cash', 'wallet', 'pay_at_salon'].includes(body.paymentMethod ?? appt.paymentMethod ?? 'pay_at_salon')) {
+      throw forbidden('Stylists cannot record unverified online payments.');
     }
     res.json({
       appointment: await changeStatus({
@@ -266,6 +318,7 @@ adminRouter.post(
         status: body.status,
         reason: body.reason,
         paymentMethod: body.paymentMethod,
+        salonId,
       }),
     });
   }),
@@ -277,21 +330,32 @@ adminRouter.post(
   handler(async (req, res) => {
     const appt = await getAppointment(req.params.id!);
     if (!appt) throw notFound('Appointment not found.');
-    if (!(await scope(req)).branchIds.includes(appt.branchId)) throw forbidden();
+    const { salonId, branchIds } = await scope(req);
+    if (appt.salonId !== salonId || !branchIds.includes(appt.branchId)) throw forbidden();
     res.json({
-      appointment: await changeStatus({ auth: req.auth!, appointmentId: appt.id, status: 'no_show', reason: 'Marked no-show' }),
+      appointment: await changeStatus({ auth: req.auth!, appointmentId: appt.id, status: 'no_show', reason: 'Marked no-show', salonId }),
     });
   }),
 );
 
 adminRouter.get(
   '/availability',
+  requireCapability(can.viewAppointments, 'Your role cannot check availability.'),
   handler(async (req, res) => {
     const { salonId, branchIds } = await scope(req);
     const query = z
       .object({ branchId: z.string(), date: dateSchema, serviceIds: z.string(), staffId: z.string().optional() })
       .parse(req.query);
     if (!branchIds.includes(query.branchId)) throw forbidden('You are not authorised for that branch.');
+    if (query.staffId) {
+      const staff = await one<{ id: string }>(
+        'SELECT id FROM staff WHERE id = ? AND salonId = ? AND branchId = ?',
+        query.staffId,
+        salonId,
+        query.branchId,
+      );
+      if (!staff) throw badRequest('That staff member does not work at this branch.');
+    }
     const settings = readSettings(
       (await one<{ settings: string }>('SELECT settings FROM salons WHERE id = ?', salonId))?.settings,
     );
@@ -396,21 +460,38 @@ adminRouter.post(
       reason: body.reason,
       actorId: req.auth!.id,
     });
-    await audit(req.auth!.id, 'wallet.adjust', 'wallet', wallet.id, { amount: body.amount, balanceType: body.balanceType, reason: body.reason }, req.ip);
+    await audit(
+      req.auth!.id,
+      'wallet.adjust',
+      'wallet',
+      wallet.id,
+      { amount: body.amount, balanceType: body.balanceType, reason: body.reason },
+      req.ip,
+      salonId,
+    );
     res.json({ transaction: toWalletTransaction(entry), wallet: await walletView(salonId, req.params.id!) });
   }),
 );
 
 adminRouter.post(
   '/customers/:id/consent',
-  requireCapability(can.viewCustomers),
+  requireCapability(can.manageCustomers, 'Your role cannot change customer consent.'),
   handler(async (req, res) => {
     const { salonId } = await scope(req);
     const body = z.object({ marketingConsent: z.boolean() }).parse(req.body);
-    const profile = await one('SELECT customerId FROM customer_profiles WHERE customerId = ? AND salonId = ?', req.params.id!, salonId);
+    const profile = await one<{ customerId: string }>(
+      'SELECT customerId FROM customer_profiles WHERE customerId = ? AND salonId = ?',
+      req.params.id!,
+      salonId,
+    );
     if (!profile) throw notFound('Customer not found.');
-    await run('UPDATE customer_profiles SET marketingConsent = ? WHERE customerId = ? AND salonId = ?', body.marketingConsent, req.params.id!, salonId);
-    await audit(req.auth!.id, 'customer.consent', 'user', req.params.id!, body, req.ip);
+    await run(
+      'UPDATE customer_profiles SET marketingConsent = ? WHERE customerId = ? AND salonId = ?',
+      body.marketingConsent ? 1 : 0,
+      req.params.id!,
+      salonId,
+    );
+    await audit(req.auth!.id, 'customer.consent', 'user', req.params.id!, body, req.ip, salonId);
     res.json({ ok: true });
   }),
 );
@@ -521,7 +602,10 @@ adminRouter.get(
 
 adminRouter.post(
   '/refunds',
-  requireCapability(can.processRefund, 'Only an owner or manager can issue a refund.'),
+  requireCapability(
+    (role) => role === 'salon_owner' || role === 'super_admin',
+    'Only an owner can issue a refund.',
+  ),
   handler(async (req, res) => {
     const { salonId } = await scope(req);
     const body = z
@@ -531,7 +615,13 @@ adminRouter.post(
         customerId: z.string().min(1),
         amount: z.number().int().min(1),
         reason: z.string().min(6).max(300),
-        toWallet: z.boolean().default(true),
+        toWallet: z.boolean().default(false),
+        idempotencyKey: z
+          .string()
+          .min(8)
+          .max(80)
+          .regex(/^[A-Za-z0-9._:-]+$/)
+          .optional(),
       })
       .parse(req.body);
     res.json(await refundPayment({ salonId, actorId: req.auth!.id, ...body }));
@@ -544,6 +634,7 @@ adminRouter.post(
 
 adminRouter.get(
   '/referrals',
+  requireCapability(can.viewReferrals, 'Your role cannot view referrals.'),
   handler(async (req, res) => {
     const { salonId } = await scope(req);
     const stats = await salonReferralStats(salonId);
@@ -571,7 +662,7 @@ adminRouter.patch(
     const settings = readSettings(salon?.settings);
     const next = { ...settings, referral: { ...settings.referral, ...body } };
     await run('UPDATE salons SET settings = ? WHERE id = ?', JSON.stringify(next), salonId);
-    await audit(req.auth!.id, 'referral.config', 'salon', salonId, body, req.ip);
+    await audit(req.auth!.id, 'referral.config', 'salon', salonId, body, req.ip, salonId);
     res.json({ config: next.referral });
   }),
 );
@@ -582,6 +673,7 @@ adminRouter.patch(
 
 adminRouter.get(
   '/reminders',
+  requireCapability(can.viewReminders, 'Your role cannot view reminders.'),
   handler(async (req, res) => {
     const { salonId } = await scope(req);
     const query = z.object({ status: z.string().optional(), stage: z.string().optional() }).parse(req.query);
@@ -611,7 +703,7 @@ adminRouter.patch(
       })
       .parse(req.body);
     const next = await saveReminderSettings(salonId, body);
-    await audit(req.auth!.id, 'reminder.settings', 'salon', salonId, body, req.ip);
+    await audit(req.auth!.id, 'reminder.settings', 'salon', salonId, body, req.ip, salonId);
     res.json({ settings: next });
   }),
 );
@@ -635,7 +727,7 @@ adminRouter.patch(
     const settings = readSettings(salon?.settings);
     const next = { ...settings, templates: { ...settings.templates, ...body } };
     await run('UPDATE salons SET settings = ? WHERE id = ?', JSON.stringify(next), salonId);
-    await audit(req.auth!.id, 'reminder.templates', 'salon', salonId, {}, req.ip);
+    await audit(req.auth!.id, 'reminder.templates', 'salon', salonId, {}, req.ip, salonId);
     res.json({ templates: next.templates });
   }),
 );
@@ -646,13 +738,14 @@ adminRouter.post(
   handler(async (req, res) => {
     const { salonId } = await scope(req);
     const result = await runReminderPass(salonId);
-    await audit(req.auth!.id, 'reminder.run', 'salon', salonId, result as never, req.ip);
+    await audit(req.auth!.id, 'reminder.run', 'salon', salonId, result as never, req.ip, salonId);
     res.json({ result, notifications: await listNotifications(salonId, { limit: 30 }) });
   }),
 );
 
 adminRouter.post(
   '/reminders/:id/retry',
+  requireCapability(can.manageReminders, 'Your role cannot retry reminders.'),
   handler(async (req, res) => {
     const { salonId } = await scope(req);
     const row = await one('SELECT * FROM notifications WHERE id = ? AND salonId = ?', req.params.id!, salonId);
@@ -668,16 +761,20 @@ adminRouter.post(
 
 adminRouter.get(
   '/services',
+  requireCapability(can.viewServices, 'Your role cannot view services.'),
   handler(async (req, res) => {
     const { salonId } = await scope(req);
     const services = await all('SELECT * FROM services WHERE salonId = ? ORDER BY sortOrder, name', salonId);
-    const stats = await all(
-      `SELECT je.value->>'serviceId' AS serviceId, COUNT(*) AS count, SUM(sr.finalAmount) AS revenue
-         FROM service_records sr
-         CROSS JOIN LATERAL jsonb_array_elements(sr.servicesJson::jsonb) AS je(value)
-        WHERE sr.salonId = ? GROUP BY je.value->>'serviceId'`,
-      salonId,
-    );
+    const canSeeStats = can.viewReports(req.auth!.role);
+    const stats = canSeeStats
+      ? await all(
+          `SELECT je.value->>'serviceId' AS serviceId, COUNT(*) AS count, SUM(sr.finalAmount) AS revenue
+             FROM service_records sr
+             CROSS JOIN LATERAL jsonb_array_elements(sr.servicesJson::jsonb) AS je(value)
+            WHERE sr.salonId = ? GROUP BY je.value->>'serviceId'`,
+          salonId,
+        )
+      : [];
     res.json({
       services: services.map((s) => {
         const stat = stats.find((x) => x.serviceId === s.id);
@@ -699,7 +796,7 @@ adminRouter.post(
       id, salonId, body.name, body.category, body.description, body.price, body.durationMinutes,
       body.active ? 1 : 0, body.imageEmoji, body.sortOrder, new Date().toISOString(),
     );
-    await audit(req.auth!.id, 'service.create', 'service', id, body as never, req.ip);
+    await audit(req.auth!.id, 'service.create', 'service', id, body as never, req.ip, salonId);
     res.status(201).json({ service: await one('SELECT * FROM services WHERE id = ?', id) });
   }),
 );
@@ -724,13 +821,14 @@ adminRouter.patch(
       body.sortOrder ?? existing.sortOrder,
       existing.id,
     );
-    await audit(req.auth!.id, 'service.update', 'service', existing.id, body as never, req.ip);
+    await audit(req.auth!.id, 'service.update', 'service', existing.id, body as never, req.ip, salonId);
     res.json({ service: await one('SELECT * FROM services WHERE id = ?', existing.id) });
   }),
 );
 
 adminRouter.get(
   '/staff',
+  requireCapability(can.viewStaff, 'Your role cannot view staff records.'),
   handler(async (req, res) => {
     const { salonId } = await scope(req);
     const staffRows = await all(
@@ -798,22 +896,47 @@ adminRouter.post(
     if (userId) {
       const target = await one<{ id: string; role: string }>('SELECT id, role FROM users WHERE id = ?', userId);
       if (!target) throw notFound('User not found.');
-      const existingStaff = await one("SELECT id FROM staff WHERE userId = ? AND salonId = ?", userId, salonId);
-      if (!existingStaff && target.role !== 'customer') {
+      if (target.role === 'super_admin' || target.role === 'salon_owner') {
+        throw conflict('That account cannot be added as staff here.');
+      }
+      const existingStaff = await one('SELECT id FROM staff WHERE userId = ? AND salonId = ?', userId, salonId);
+      if (existingStaff) throw conflict('That account is already a staff member of this salon.');
+      if (target.role !== 'customer') {
         throw conflict('That account belongs to another salon or role.');
+      }
+      const profile = await one<{ salonId: string | null }>(
+        'SELECT salonId FROM customer_profiles WHERE customerId = ?',
+        userId,
+      );
+      if (profile?.salonId && profile.salonId !== salonId) {
+        throw conflict('That customer belongs to another salon.');
       }
     }
     if (!userId) {
       const phone = body.phone!.replace(/\D/g, '').slice(-10);
+      if (!/^[0-9]{10}$/.test(phone)) throw badRequest('Enter a valid 10 digit mobile number.');
       const existing = await one<{ id: string; role: string }>('SELECT id, role FROM users WHERE phone = ?', phone);
       if (existing) {
         const existingStaff = await one('SELECT id FROM staff WHERE userId = ? AND salonId = ?', existing.id, salonId);
         const isOwnerHere = await one('SELECT id FROM salons WHERE ownerId = ? AND id = ?', existing.id, salonId);
+        if (existing.role === 'super_admin' || existing.role === 'salon_owner') {
+          throw conflict('That phone number belongs to an owner or platform account.');
+        }
         if (!existingStaff && !isOwnerHere && existing.role !== 'customer') {
           throw conflict('That phone number belongs to an account of another salon.');
         }
-        userId = existing.id;
         if (!existingStaff && existing.role === 'customer') {
+          const profile = await one<{ salonId: string | null }>(
+            'SELECT salonId FROM customer_profiles WHERE customerId = ?',
+            existing.id,
+          );
+          if (profile?.salonId && profile.salonId !== salonId) {
+            throw conflict('That customer belongs to another salon.');
+          }
+        }
+        if (existingStaff) throw conflict('That account is already a staff member of this salon.');
+        userId = existing.id;
+        if (!isOwnerHere && existing.role === 'customer') {
           await run('UPDATE users SET role = ?, updatedAt = ? WHERE id = ?', role, now, userId);
         }
       } else {
@@ -830,7 +953,7 @@ adminRouter.post(
       JSON.stringify(body.commissionRules ?? { serviceBps: 800, productBps: 300 }), 'active', now,
     );
     await run('INSERT INTO user_branches (userId, branchId) VALUES (?,?) ON CONFLICT DO NOTHING', userId, body.branchId);
-    await audit(req.auth!.id, 'staff.create', 'staff', staffId, body as never, req.ip);
+    await audit(req.auth!.id, 'staff.create', 'staff', staffId, body as never, req.ip, salonId);
     res.status(201).json({ staffId });
   }),
 );
@@ -840,9 +963,20 @@ adminRouter.patch(
   requireCapability(can.manageStaff),
   handler(async (req, res) => {
     const { salonId } = await scope(req);
-    const staff = await one('SELECT * FROM staff WHERE id = ? AND salonId = ?', req.params.id!, salonId);
+    const staff = await one<{
+      id: string;
+      userId: string;
+      branchId: string;
+      designation: string;
+      workingHours: string;
+      commissionRules: string;
+      status: string;
+    }>('SELECT * FROM staff WHERE id = ? AND salonId = ?', req.params.id!, salonId);
     if (!staff) throw notFound('Staff member not found.');
     const body = staffSchema.partial().parse(req.body);
+    if (body.userId && body.userId !== staff.userId) {
+      throw badRequest('A staff record cannot be reassigned to a different user.');
+    }
     if (body.branchId) {
       const target = await one('SELECT id FROM branches WHERE id = ? AND salonId = ?', body.branchId, salonId);
       if (!target) throw badRequest('That branch does not belong to this salon.');
@@ -851,16 +985,51 @@ adminRouter.patch(
         throw forbidden('You are not authorised for that branch.');
       }
     }
+    const target = await one<{ id: string; name: string; phone: string; role: string }>(
+      'SELECT id, name, phone, role FROM users WHERE id = ?',
+      staff.userId,
+    );
+    if (!target) throw notFound('Staff user account not found.');
+    const now = new Date().toISOString();
+    const isOwnerActor = req.auth!.role === 'salon_owner' || req.auth!.role === 'super_admin';
+
+    if (body.role && body.role !== target.role) {
+      if (target.role === 'salon_owner' || target.role === 'super_admin') {
+        throw forbidden('An owner or platform account cannot be changed from staff settings.');
+      }
+      const elevated = body.role === 'branch_manager' || target.role === 'branch_manager';
+      if (elevated && !isOwnerActor) {
+        throw forbidden('Only an owner can change manager roles.');
+      }
+      await run('UPDATE users SET role = ?, updatedAt = ? WHERE id = ?', body.role, now, target.id);
+    }
+    if (body.name && body.name !== target.name) {
+      await run('UPDATE users SET name = ?, updatedAt = ? WHERE id = ?', body.name, now, target.id);
+    }
+    if (body.phone) {
+      const phone = body.phone.replace(/\D/g, '').slice(-10);
+      if (!/^[0-9]{10}$/.test(phone)) throw badRequest('Enter a valid 10 digit mobile number.');
+      if (phone !== target.phone) {
+        const clash = await one<{ id: string }>('SELECT id FROM users WHERE phone = ? AND id <> ?', phone, target.id);
+        if (clash) throw conflict('Another account already uses that phone number.');
+        await run('UPDATE users SET phone = ?, updatedAt = ? WHERE id = ?', phone, now, target.id);
+      }
+    }
+    const nextBranchId = body.branchId ?? staff.branchId;
     await run(
-      'UPDATE staff SET designation = ?, workingHours = ?, commissionRules = ?, status = ?, branchId = ? WHERE id = ?',
+      'UPDATE staff SET designation = ?, workingHours = ?, commissionRules = ?, status = ?, branchId = ? WHERE id = ? AND salonId = ?',
       body.designation ?? staff.designation,
       JSON.stringify(body.workingHours ?? parseJson(staff.workingHours, {})),
       JSON.stringify(body.commissionRules ?? parseJson(staff.commissionRules, {})),
       body.status ?? staff.status,
-      body.branchId ?? staff.branchId,
+      nextBranchId,
       staff.id,
+      salonId,
     );
-    await audit(req.auth!.id, 'staff.update', 'staff', staff.id, body as never, req.ip);
+    if (body.branchId) {
+      await run('INSERT INTO user_branches (userId, branchId) VALUES (?,?) ON CONFLICT DO NOTHING', staff.userId, body.branchId);
+    }
+    await audit(req.auth!.id, 'staff.update', 'staff', staff.id, body as never, req.ip, salonId);
     res.json({ staff: await one('SELECT * FROM staff WHERE id = ?', staff.id) });
   }),
 );
@@ -885,26 +1054,59 @@ adminRouter.post(
        ON CONFLICT(staffId, date) DO UPDATE SET status = excluded.status, checkInAt = excluded.checkInAt, checkOutAt = excluded.checkOutAt`,
       crypto.randomUUID(), staff.id, staff.branchId, body.date, body.checkInAt ?? null, body.checkOutAt ?? null, body.status,
     );
+    await audit(req.auth!.id, 'staff.attendance', 'staff', staff.id, body, req.ip, salonId);
     res.json({ ok: true });
   }),
 );
 
 adminRouter.get(
   '/branches',
+  requireCapability(can.viewBranches, 'Your role cannot view branches.'),
   handler(async (req, res) => {
     const { salonId } = await scope(req);
     const rows = await all('SELECT * FROM branches WHERE salonId = ? ORDER BY name', salonId);
+    const role = req.auth!.role;
     const branches = [];
     for (const b of rows) {
-      branches.push({
+      const base = {
         ...b,
         openingHours: parseJson(b.openingHours, fullWeekHours()),
-        staffCount: await scalar<number>('SELECT COUNT(*) FROM staff WHERE branchId = ?', b.id),
-        holidays: await all('SELECT * FROM holidays WHERE branchId = ? ORDER BY date', b.id),
-        revenue: await scalar<number>('SELECT COALESCE(SUM(finalAmount),0) FROM service_records WHERE branchId = ?', b.id),
-        customers: await scalar<number>('SELECT COUNT(DISTINCT customerId) FROM service_records WHERE branchId = ?', b.id),
-        appointments: await scalar<number>('SELECT COUNT(*) FROM appointments WHERE branchId = ?', b.id),
-      });
+        staffCount: await scalar<number>('SELECT COUNT(*) FROM staff WHERE branchId = ? AND salonId = ?', b.id, salonId),
+        holidays: await all(
+          'SELECT h.* FROM holidays h JOIN branches br ON br.id = h.branchId WHERE h.branchId = ? AND br.salonId = ? ORDER BY h.date',
+          b.id,
+          salonId,
+        ),
+      };
+      /* Financial and directory counts stay behind their own capabilities. */
+      if (can.viewReports(role)) {
+        Object.assign(base, {
+          revenue: await scalar<number>(
+            'SELECT COALESCE(SUM(finalAmount),0) FROM service_records WHERE branchId = ? AND salonId = ?',
+            b.id,
+            salonId,
+          ),
+        });
+      }
+      if (can.viewCustomers(role)) {
+        Object.assign(base, {
+          customers: await scalar<number>(
+            'SELECT COUNT(DISTINCT customerId) FROM service_records WHERE branchId = ? AND salonId = ?',
+            b.id,
+            salonId,
+          ),
+        });
+      }
+      if (can.viewAppointments(role)) {
+        Object.assign(base, {
+          appointments: await scalar<number>(
+            'SELECT COUNT(*) FROM appointments WHERE branchId = ? AND salonId = ?',
+            b.id,
+            salonId,
+          ),
+        });
+      }
+      branches.push(base);
     }
     res.json({ branches });
   }),
@@ -923,7 +1125,7 @@ adminRouter.post(
         id, salonId, body.name, body.address, body.contact, 'Asia/Kolkata', JSON.stringify(body.openingHours), body.status, new Date().toISOString(),
       );
       await run('INSERT INTO user_branches (userId, branchId) VALUES (?,?) ON CONFLICT DO NOTHING', req.auth!.id, id);
-      await audit(req.auth!.id, 'branch.create', 'branch', id, body as never, req.ip);
+      await audit(req.auth!.id, 'branch.create', 'branch', id, body as never, req.ip, salonId);
     });
     res.status(201).json({ branch: await one('SELECT * FROM branches WHERE id = ?', id) });
   }),
@@ -946,7 +1148,7 @@ adminRouter.patch(
       body.status ?? branch.status,
       branch.id,
     );
-    await audit(req.auth!.id, 'branch.update', 'branch', branch.id, body as never, req.ip);
+    await audit(req.auth!.id, 'branch.update', 'branch', branch.id, body as never, req.ip, salonId);
     res.json({ branch: await one('SELECT * FROM branches WHERE id = ?', branch.id) });
   }),
 );
@@ -961,12 +1163,14 @@ adminRouter.post(
     const body = z.object({ date: dateSchema, reason: z.string().max(120).optional() }).parse(req.body);
     await run('INSERT INTO holidays (id, branchId, date, reason) VALUES (?,?,?,?) ON CONFLICT(branchId, date) DO UPDATE SET reason = excluded.reason',
       crypto.randomUUID(), branch.id, body.date, body.reason ?? null);
+    await audit(req.auth!.id, 'branch.holiday', 'branch', branch.id, body, req.ip, salonId);
     res.json({ ok: true });
   }),
 );
 
 adminRouter.get(
   '/offers',
+  requireCapability(can.viewOffers, 'Your role cannot view offers.'),
   handler(async (req, res) => {
     const { salonId } = await scope(req);
     res.json({
@@ -987,7 +1191,7 @@ adminRouter.post(
     const id = crypto.randomUUID();
     await run('INSERT INTO recharge_offers (id, salonId, payAmount, bonusAmount, label, active, sortOrder) VALUES (?,?,?,?,?,?,?)',
       id, salonId, body.payAmount, body.bonusAmount, body.label, body.active ? 1 : 0, body.sortOrder);
-    await audit(req.auth!.id, 'offer.create', 'recharge_offer', id, body as never, req.ip);
+    await audit(req.auth!.id, 'offer.create', 'recharge_offer', id, body as never, req.ip, salonId);
     res.status(201).json({ offer: (await one('SELECT * FROM recharge_offers WHERE id = ?', id))! });
   }),
 );
@@ -1003,7 +1207,7 @@ adminRouter.patch(
     await run('UPDATE recharge_offers SET payAmount = ?, bonusAmount = ?, label = ?, active = ?, sortOrder = ? WHERE id = ?',
       body.payAmount ?? offer.payAmount, body.bonusAmount ?? offer.bonusAmount,
       body.label ?? offer.label, (body.active ?? !!offer.active) ? 1 : 0, body.sortOrder ?? offer.sortOrder, offer.id);
-    await audit(req.auth!.id, 'offer.update', 'recharge_offer', offer.id, body as never, req.ip);
+    await audit(req.auth!.id, 'offer.update', 'recharge_offer', offer.id, body as never, req.ip, salonId);
     res.json({ offer: (await one('SELECT * FROM recharge_offers WHERE id = ?', offer.id))! });
   }),
 );
@@ -1018,7 +1222,7 @@ adminRouter.post(
     const id = crypto.randomUUID();
     await run('INSERT INTO coupons (id, salonId, code, type, value, minAmount, maxDiscount, startAt, endAt, usageLimit, usedCount, active, description) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
       id, salonId, body.code.toUpperCase(), body.type, body.value, body.minAmount, body.maxDiscount, body.startAt, body.endAt, body.usageLimit, 0, body.active ? 1 : 0, body.description);
-    await audit(req.auth!.id, 'coupon.create', 'coupon', id, body as never, req.ip);
+    await audit(req.auth!.id, 'coupon.create', 'coupon', id, body as never, req.ip, salonId);
     res.status(201).json({ coupon: toCoupon((await one('SELECT * FROM coupons WHERE id = ?', id))!) });
   }),
 );
@@ -1031,10 +1235,11 @@ adminRouter.patch(
     const coupon = await one('SELECT * FROM coupons WHERE id = ? AND salonId = ?', req.params.id!, salonId);
     if (!coupon) throw notFound('Coupon not found.');
     const body = couponSchema.partial().parse(req.body);
-    await run('UPDATE coupons SET code = ?, type = ?, value = ?, minAmount = ?, maxDiscount = ?, endAt = ?, usageLimit = ?, active = ?, description = ? WHERE id = ?',
+    await run('UPDATE coupons SET code = ?, type = ?, value = ?, minAmount = ?, maxDiscount = ?, endAt = ?, usageLimit = ?, active = ?, description = ? WHERE id = ? AND salonId = ?',
       (body.code ?? coupon.code).toUpperCase(), body.type ?? coupon.type, body.value ?? coupon.value,
       body.minAmount ?? coupon.minAmount, body.maxDiscount ?? coupon.maxDiscount, body.endAt ?? coupon.endAt,
-      body.usageLimit ?? coupon.usageLimit, (body.active ?? !!coupon.active) ? 1 : 0, body.description ?? coupon.description, coupon.id);
+      body.usageLimit ?? coupon.usageLimit, (body.active ?? !!coupon.active) ? 1 : 0, body.description ?? coupon.description, coupon.id, salonId);
+    await audit(req.auth!.id, 'coupon.update', 'coupon', coupon.id, body as never, req.ip, salonId);
     res.json({ coupon: toCoupon((await one('SELECT * FROM coupons WHERE id = ?', coupon.id))!) });
   }),
 );
@@ -1153,11 +1358,11 @@ adminRouter.patch(
     );
     if (!member) throw notFound('User not found.');
     if (user.role === 'super_admin') throw forbidden('A platform administrator cannot be changed here.');
-    if (body.role === 'super_admin') throw forbidden('A salon cannot grant platform administrator access.');
+    if (String(body.role ?? '') === 'super_admin') throw forbidden('A salon cannot grant platform administrator access.');
     if (body.role && body.role !== user.role && req.auth!.role !== 'salon_owner' && req.auth!.role !== 'super_admin') {
       throw forbidden('Only an owner can change roles.');
     }
-    if (user.role === 'salon_owner' && body.role && body.role !== 'salon_owner' && user.id !== req.auth!.id) {
+    if (user.role === 'salon_owner' && body.role && user.id !== req.auth!.id) {
       throw forbidden('An owner account cannot be demoted from here.');
     }
     if (user.id === req.auth!.id && body.role && body.role !== user.role) throw badRequest('You cannot change your own role.');
@@ -1168,7 +1373,7 @@ adminRouter.patch(
       await run('UPDATE users SET status = ?, updatedAt = ? WHERE id = ?', body.status, new Date().toISOString(), user.id);
       if (body.status === 'deactivated') await run('UPDATE sessions SET revokedAt = ? WHERE userId = ? AND revokedAt IS NULL', new Date().toISOString(), user.id);
     }
-    await audit(req.auth!.id, 'user.update', 'user', user.id, body as never, req.ip);
+    await audit(req.auth!.id, 'user.update', 'user', user.id, body as never, req.ip, salonId);
     res.json({ user: await one('SELECT id, name, phone, email, role, status FROM users WHERE id = ?', user.id) });
   }),
 );
@@ -1181,14 +1386,19 @@ adminRouter.get(
     const query = z
       .object({ limit: z.coerce.number().int().max(500).optional(), entityType: z.string().optional(), action: z.string().optional() })
       .parse(req.query);
-    /* Only entries written by this salon's people, or about this salon. */
+    /* Entries are tenant-scoped by the audit row's own salonId. Legacy rows
+     * written before that column existed are matched only by explicit
+     * salon-entity/actor membership and never expose another tenant's rows. */
     const clauses: string[] = [
-      `((al.entityType = 'salon' AND al.entityId = ?)
-        OR al.actorId IN (SELECT ownerId FROM salons WHERE id = ? AND ownerId IS NOT NULL)
-        OR al.actorId IN (SELECT userId FROM staff WHERE salonId = ?)
-        OR al.actorId IN (SELECT ub.userId FROM user_branches ub JOIN branches b ON b.id = ub.branchId WHERE b.salonId = ?))`,
+      `(al.salonId = ?
+        OR (al.salonId IS NULL AND (
+          (al.entityType = 'salon' AND al.entityId = ?)
+          OR al.actorId IN (SELECT ownerId FROM salons WHERE id = ? AND ownerId IS NOT NULL)
+          OR al.actorId IN (SELECT userId FROM staff WHERE salonId = ?)
+          OR al.actorId IN (SELECT ub.userId FROM user_branches ub JOIN branches b ON b.id = ub.branchId WHERE b.salonId = ?)
+        )))`,
     ];
-    const params: (string | number)[] = [salonId, salonId, salonId, salonId];
+    const params: (string | number)[] = [salonId, salonId, salonId, salonId, salonId];
     if (query.entityType) {
       clauses.push('al.entityType = ?');
       params.push(query.entityType);
@@ -1225,6 +1435,7 @@ adminRouter.get(
 
 adminRouter.get(
   '/settings',
+  requireCapability(can.manageSalon, 'Only an owner can view salon settings.'),
   handler(async (req, res) => {
     const { salonId } = await scope(req);
     const salon = await one('SELECT * FROM salons WHERE id = ?', salonId);
@@ -1280,7 +1491,7 @@ adminRouter.patch(
       JSON.stringify(settings),
       salonId,
     );
-    await audit(req.auth!.id, 'salon.settings', 'salon', salonId, body as never, req.ip);
+    await audit(req.auth!.id, 'salon.settings', 'salon', salonId, body as never, req.ip, salonId);
     res.json({ settings });
   }),
 );

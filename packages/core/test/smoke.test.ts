@@ -300,7 +300,9 @@ describe('admin journey', () => {
   test('a reminder goes out on day 7 and the notification is honest about delivery', async () => {
     const owner = await h.login(ACCOUNTS.owner);
     const { token, id } = await signUp('Reminder Case');
-    const { branchId, service, date, slot } = await pickSlot(token, -7);
+    /* Book a real upcoming slot, complete it, then age the completed visit so
+     * the day-7 nudge becomes due. Bookings in the past are rejected. */
+    const { branchId, service, date, slot } = await pickSlot(token);
 
     const booking = await h.post<any>(
       '/customer/bookings',

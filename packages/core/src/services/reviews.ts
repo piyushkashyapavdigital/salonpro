@@ -62,8 +62,11 @@ interface ReviewTokenPayload {
   exp: number;
 }
 
+/** Purpose-specific key derived from the session secret (domain separation). */
+const REVIEW_HMAC_KEY = crypto.createHmac('sha256', env.sessionSecret).update('salonpro:review-token:v1').digest();
+
 function signReviewBody(body: string): string {
-  return crypto.createHmac('sha256', env.sessionSecret).update(body).digest('base64url');
+  return crypto.createHmac('sha256', REVIEW_HMAC_KEY).update(body).digest('base64url');
 }
 
 /**
@@ -186,6 +189,7 @@ export interface ReviewInput {
   customerName?: string | null;
   customerPhone?: string | null;
   googleRedirected: boolean;
+  verified?: boolean;
   source?: string;
   userAgent?: string | null;
   ip?: string | null;
@@ -205,6 +209,7 @@ export interface ReviewStats {
 }
 
 function toReview(row: Record<string, any>): SalonReview {
+  const verified = Boolean(row.verified);
   return {
     id: row.id,
     salonId: row.salonId,
@@ -215,6 +220,8 @@ function toReview(row: Record<string, any>): SalonReview {
     customerName: row.customerName ?? null,
     customerPhone: row.customerPhone ?? null,
     googleRedirected: Boolean(row.googleRedirected),
+    verified,
+    moderation: verified ? 'customer_verified' : 'unverified',
     source: row.source ?? 'hosted_review',
     createdAt: row.createdAt,
   };
@@ -223,10 +230,12 @@ function toReview(row: Record<string, any>): SalonReview {
 export async function createSalonReview(input: ReviewInput): Promise<SalonReview> {
   const id = crypto.randomUUID();
   const createdAt = new Date().toISOString();
+  /* Only a signed, appointment-backed submission is a verified review. */
+  const verified = input.verified === true || Boolean(input.customerId && input.appointmentId);
   await run(
     `INSERT INTO salon_reviews
-       (id, salonId, rating, message, customerId, appointmentId, customerName, customerPhone, googleRedirected, source, userAgent, ip, createdAt)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+       (id, salonId, rating, message, customerId, appointmentId, customerName, customerPhone, googleRedirected, verified, source, userAgent, ip, createdAt)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     id,
     input.salonId,
     input.rating,
@@ -236,6 +245,7 @@ export async function createSalonReview(input: ReviewInput): Promise<SalonReview
     input.customerName?.trim() || null,
     input.customerPhone?.trim() || null,
     input.googleRedirected ? 1 : 0,
+    verified ? 1 : 0,
     input.source ?? 'hosted_review',
     input.userAgent?.slice(0, 300) || null,
     input.ip?.slice(0, 80) || null,
@@ -251,6 +261,8 @@ export async function createSalonReview(input: ReviewInput): Promise<SalonReview
     customerName: input.customerName?.trim() || null,
     customerPhone: input.customerPhone?.trim() || null,
     googleRedirected: input.googleRedirected,
+    verified,
+    moderation: verified ? 'customer_verified' : 'unverified',
     source: input.source ?? 'hosted_review',
     createdAt,
   };
@@ -258,7 +270,7 @@ export async function createSalonReview(input: ReviewInput): Promise<SalonReview
 
 export async function listSalonReviews(salonId: string, limit = 100): Promise<SalonReview[]> {
   const rows = await all(
-    `SELECT id, salonId, rating, message, customerId, appointmentId, customerName, customerPhone, googleRedirected, source, createdAt
+    `SELECT id, salonId, rating, message, customerId, appointmentId, customerName, customerPhone, googleRedirected, verified, source, createdAt
        FROM salon_reviews
       WHERE salonId = ?
       ORDER BY createdAt DESC
@@ -271,7 +283,7 @@ export async function listSalonReviews(salonId: string, limit = 100): Promise<Sa
 
 export async function reviewForAppointment(appointmentId: string): Promise<SalonReview | null> {
   const row = await one(
-    `SELECT id, salonId, rating, message, customerId, appointmentId, customerName, customerPhone, googleRedirected, source, createdAt
+    `SELECT id, salonId, rating, message, customerId, appointmentId, customerName, customerPhone, googleRedirected, verified, source, createdAt
        FROM salon_reviews
       WHERE appointmentId = ?
       LIMIT 1`,

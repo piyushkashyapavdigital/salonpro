@@ -14,7 +14,7 @@ import { useNavigation, useRoute, type RouteProp } from '@react-navigation/nativ
 import { getApiBase, isLocalMode } from '../../shared/api';
 import { catalog, customer } from '../../shared/endpoints';
 import { errorMessage, useAsync } from '../../shared/hooks';
-import { AppSheet, Badge, Banner, Button, Card, Chip, Empty, Loading, Row, SectionTitle, type SheetRequest } from '../../shared/components';
+import { AppSheet, Badge, Banner, Button, Card, Chip, Empty, Field, Loading, Row, SectionTitle, type SheetRequest } from '../../shared/components';
 import { colors, font, radius, shadow, space, statusColors, STATUS_LABEL } from '../../shared/theme';
 import { addDays, formatDate, formatDateLong, formatMoney, formatTime12, isoDate } from '../../core';
 import type { RootStackParamList } from '../../navigation';
@@ -31,6 +31,9 @@ export function VisitDetailScreen() {
   const [date, setDate] = useState(isoDate());
   const [busy, setBusy] = useState(false);
   const [reviewBusy, setReviewBusy] = useState(false);
+  const [rating, setRating] = useState(0);
+  const [reviewText, setReviewText] = useState('');
+  const [reviewDone, setReviewDone] = useState(false);
   const [sheet, setSheet] = useState<SheetRequest | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -56,6 +59,12 @@ export function VisitDetailScreen() {
     },
     [mode, date, appointment?.id],
   );
+
+  const reviewState = useAsync(
+    async () => (isLocalMode() && appointment?.status === 'completed' ? customer.reviewLink(appointment.id) : null),
+    [appointment?.id, appointment?.status],
+  );
+  const alreadyReviewed = reviewDone || Boolean(reviewState.data?.alreadyReviewed);
 
   const canChange = appointment && ['booked', 'confirmed'].includes(appointment.status);
 
@@ -97,26 +106,27 @@ export function VisitDetailScreen() {
         showNotice('You already reviewed this visit. Thank you for the feedback.');
         return;
       }
-      if (isLocalMode() || !link.path) {
-        // Offline mode: save the review on this phone, no web page needed.
-        setSheet({
-          title: 'How was your visit?',
-          message: 'Tap “5 stars” to save your review for the salon on this phone.',
-          cancelLabel: 'Cancel',
-          confirmLabel: '5 stars',
-          onConfirm: async () => {
-            try {
-              await customer.submitReview({ appointmentId: appointment.id, rating: 5, message: 'Loved it!' });
-              setMessage('Thank you! Your review is saved.');
-            } catch (err) {
-              setError(errorMessage(err));
-            }
-          },
-        });
+      if (!link.path) {
+        showNotice('Could not open the review page. Try again.', true);
         return;
       }
       const url = `${getApiBase().replace(/\/+$/, '')}${link.path}`;
       await Linking.openURL(url);
+    } catch (err) {
+      showNotice(errorMessage(err), true);
+    } finally {
+      setReviewBusy(false);
+    }
+  };
+
+  const submitReview = async () => {
+    if (!appointment || rating < 1) return;
+    setReviewBusy(true);
+    setError(null);
+    try {
+      await customer.submitReview({ appointmentId: appointment.id, rating, message: reviewText.trim() || undefined });
+      setReviewDone(true);
+      showNotice('Thank you! Your review is saved.');
     } catch (err) {
       showNotice(errorMessage(err), true);
     } finally {
@@ -243,12 +253,12 @@ export function VisitDetailScreen() {
 
                 <Button label="Never mind" variant="secondary" onPress={() => setMode('view')} />
               </>
-            ) : (
+            ) : canChange ? (
               <View style={styles.actions}>
-                <Button label="Move this visit" variant="secondary" onPress={() => setMode('move')} disabled={!canChange} style={{ flex: 1 }} />
-                <Button label="Cancel visit" variant="danger" onPress={cancel} loading={busy} disabled={!canChange} style={{ flex: 1 }} />
+                <Button label="Move this visit" variant="secondary" onPress={() => setMode('move')} style={{ flex: 1 }} />
+                <Button label="Cancel visit" variant="danger" onPress={cancel} loading={busy} style={{ flex: 1 }} />
               </View>
-            )}
+            ) : null}
 
             {appointment.status === 'completed' ? (
               <Card>
@@ -263,7 +273,53 @@ export function VisitDetailScreen() {
                     </Text>
                   </View>
                 </View>
-                <Button label="Review this visit" onPress={openReview} loading={reviewBusy} style={{ marginTop: space(3) }} />
+                {isLocalMode() ? (
+                  reviewState.loading && !reviewState.data ? (
+                    <Loading label="Checking your review…" />
+                  ) : alreadyReviewed ? (
+                    <Text style={styles.reviewSaved}>You already reviewed this visit. Thank you for the feedback.</Text>
+                  ) : (
+                    <>
+                      <Text style={styles.reviewLabel}>Tap a star rating</Text>
+                      <View style={styles.starRow}>
+                        {[1, 2, 3, 4, 5].map((star) => (
+                          <Pressable
+                            key={star}
+                            onPress={() => setRating(star)}
+                            hitSlop={6}
+                            accessibilityLabel={`${star} star${star === 1 ? '' : 's'}`}
+                          >
+                            <MaterialIcons
+                              name={star <= rating ? 'star' : 'star-outline'}
+                              size={30}
+                              color={star <= rating ? colors.amber : colors.ink300}
+                            />
+                          </Pressable>
+                        ))}
+                      </View>
+                      {rating > 0 ? <Text style={styles.reviewHint}>{rating} of 5 stars</Text> : null}
+                      <Field
+                        label="Your note (optional)"
+                        value={reviewText}
+                        onChangeText={setReviewText}
+                        placeholder="Tell the salon about your visit"
+                        multiline
+                        numberOfLines={3}
+                        style={{ minHeight: 76, textAlignVertical: 'top' }}
+                      />
+                      <Button
+                        label={reviewBusy ? 'Saving…' : 'Save review'}
+                        onPress={() => void submitReview()}
+                        loading={reviewBusy}
+                        disabled={rating < 1 || reviewBusy}
+                        style={{ marginTop: space(3) }}
+                      />
+                      {rating < 1 ? <Text style={styles.reviewHint}>Pick 1 to 5 stars first.</Text> : null}
+                    </>
+                  )
+                ) : (
+                  <Button label="Review this visit" onPress={openReview} loading={reviewBusy} style={{ marginTop: space(3) }} />
+                )}
               </Card>
             ) : null}
 
@@ -303,5 +359,9 @@ const styles = StyleSheet.create({
   reviewIcon: { width: 38, height: 38, borderRadius: radius.pill, backgroundColor: colors.brand50, alignItems: 'center', justifyContent: 'center' },
   reviewTitle: { fontSize: font.size.md, fontWeight: font.weight.bold, color: colors.ink900 },
   reviewCopy: { fontSize: font.size.sm, color: colors.ink500, lineHeight: 20, marginTop: 3 },
+  reviewLabel: { fontSize: font.size.sm, fontWeight: font.weight.semibold, color: colors.ink700, marginTop: space(4) },
+  starRow: { flexDirection: 'row', gap: space(2), marginTop: space(2) },
+  reviewHint: { fontSize: font.size.xs, color: colors.ink400, marginTop: space(2) },
+  reviewSaved: { fontSize: font.size.sm, color: colors.mint, fontWeight: font.weight.semibold, marginTop: space(3) },
   footnote: { fontSize: font.size.xs, color: colors.ink400, lineHeight: 18 },
 });

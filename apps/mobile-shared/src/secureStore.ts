@@ -5,10 +5,12 @@
  * module `SalonSecureStore`) or stored in the iOS Keychain by the host app.
  * AsyncStorage is never used for the token in a release build: there the
  * wrapper fails closed to an in-memory value. Development builds (and Jest)
- * keep the old AsyncStorage path so testing stays simple.
+ * without the native module use a separate AsyncStorage namespace so testing
+ * stays simple and the old plaintext key can still be removed.
  */
 import { NativeModules } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { isDevBuild } from '../config';
 
 type NativeSecureStore = {
   getItem(key: string): Promise<string | null>;
@@ -17,10 +19,15 @@ type NativeSecureStore = {
 };
 
 const native: NativeSecureStore | undefined = NativeModules.SalonSecureStore;
-const DEV_BUILD = typeof __DEV__ !== 'undefined' && __DEV__;
+const DEV_BUILD = isDevBuild();
+const DEV_FALLBACK_PREFIX = 'salonpro.devFallback.';
 
 /** In-memory fallback when no secure native store exists in a release build. */
 const memory = new Map<string, string>();
+
+function devFallbackKey(key: string): string {
+  return `${DEV_FALLBACK_PREFIX}${key}`;
+}
 
 export async function getSecureItem(key: string): Promise<string | null> {
   if (native) {
@@ -32,7 +39,7 @@ export async function getSecureItem(key: string): Promise<string | null> {
   }
   if (DEV_BUILD) {
     try {
-      return await AsyncStorage.getItem(key);
+      return await AsyncStorage.getItem(devFallbackKey(key));
     } catch {
       return null;
     }
@@ -52,8 +59,8 @@ export async function setSecureItem(key: string, value: string | null): Promise<
   }
   if (DEV_BUILD) {
     try {
-      if (value === null) await AsyncStorage.removeItem(key);
-      else await AsyncStorage.setItem(key, value);
+      if (value === null) await AsyncStorage.removeItem(devFallbackKey(key));
+      else await AsyncStorage.setItem(devFallbackKey(key), value);
     } catch {
       /* the session simply will not persist */
     }
@@ -65,7 +72,7 @@ export async function setSecureItem(key: string, value: string | null): Promise<
 
 /**
  * Move a token saved by an older build (plain AsyncStorage) into secure storage
- * once, then remove the old copy.
+ * once, then remove the old plaintext copy in every mode.
  */
 export async function migrateLegacyItem(key: string): Promise<string | null> {
   let legacy: string | null = null;
@@ -76,21 +83,11 @@ export async function migrateLegacyItem(key: string): Promise<string | null> {
   }
   if (!legacy) return getSecureItem(key);
   const existing = await getSecureItem(key);
-  if (existing) {
-    try {
-      await AsyncStorage.removeItem(key);
-    } catch {
-      /* ignore */
-    }
-    return existing;
+  if (!existing) await setSecureItem(key, legacy);
+  try {
+    await AsyncStorage.removeItem(key);
+  } catch {
+    /* ignore */
   }
-  await setSecureItem(key, legacy);
-  if (native || !DEV_BUILD) {
-    try {
-      await AsyncStorage.removeItem(key);
-    } catch {
-      /* ignore */
-    }
-  }
-  return legacy;
+  return existing ?? legacy;
 }

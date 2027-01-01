@@ -12,7 +12,7 @@ import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../../shared/auth';
-import { getApiBase } from '../../shared/api';
+import { getApiBase, isLocalMode } from '../../shared/api';
 import { admin } from '../../shared/endpoints';
 import { errorMessage, useAsync } from '../../shared/hooks';
 import { Badge, Banner, Button, Card, Chip, Field, Loading, Row, SectionTitle } from '../../shared/components';
@@ -82,7 +82,8 @@ export function SettingsScreen() {
     }, note);
   };
 
-  const reviewPageUrl = salon ? `${getApiBase()}/r/${salon.id}` : '';
+  const local = isLocalMode();
+  const reviewPageUrl = salon && !local ? `${getApiBase()}/r/${salon.id}` : '';
 
   const savePlaceId = async () => {
     const value = (placeId ?? rules?.googlePlaceId ?? '').trim();
@@ -289,6 +290,8 @@ export function SettingsScreen() {
                 ) : null}
               </Card>
 
+              {!local ? (
+                <>
               <SectionTitle title="Google reviews" />
               <Card>
                 <Text style={styles.note}>
@@ -342,6 +345,8 @@ export function SettingsScreen() {
                   </View>
                 ) : null}
               </Card>
+                </>
+              ) : null}
 
               <SectionTitle title="Refund policy" />
               <Card>

@@ -1,11 +1,12 @@
 import crypto from 'node:crypto';
-import { Router } from '../lib/router';
+import { Router, type Request } from '../lib/router';
 import { z } from 'zod';
-import { requireAuth, scopedSalonId, audit } from '../auth';
+import { assertBranchAccess, requireAuth, scopedSalonId, audit } from '../auth';
 import { all, one, run, scalar, tx } from '../db';
 import { badRequest, conflict, forbidden, handler, notFound } from '../lib/http';
 import { bookingCreateSchema } from '../lib/schemas';
 import {
+  assertSlotNotInPast,
   createBooking,
   getAppointment,
   upcomingForCustomer,
@@ -20,11 +21,30 @@ import { preferences, savePreferences, attemptSendAsync } from '../services/noti
 import { readSettings } from '../services/settings';
 import { customerProfile } from '../services/analytics';
 import { createReviewToken, reviewForAppointment } from '../services/reviews';
+import type { DbRow } from '../lib/types';
 
 export const customerRouter = new Router();
 
 function customerId(req: { auth?: { id: string; role: string } }): string {
   return req.auth!.id;
+}
+
+/**
+ * Row-level + tenant access for one appointment. Customers may only touch
+ * their own bookings; staff must belong to the appointment's salon and branch.
+ */
+async function assertAppointmentAccess(
+  req: Request,
+  appt: { customerId: string; salonId: string; branchId: string },
+) {
+  const auth = req.auth!;
+  if (auth.role === 'customer') {
+    if (appt.customerId !== auth.id) throw forbidden('You cannot access that booking.');
+    return;
+  }
+  const salonId = await scopedSalonId(auth);
+  if (appt.salonId !== salonId) throw forbidden('You cannot access that booking.');
+  assertBranchAccess(auth, appt.branchId);
 }
 
 /* ------------------------------------------------------------------ */
@@ -45,8 +65,9 @@ customerRouter.get(
 
     const upcoming = await upcomingForCustomer(cid);
     const recentPayments = await all(
-      'SELECT * FROM payment_orders WHERE customerId = ? ORDER BY createdAt DESC LIMIT 3',
+      'SELECT * FROM payment_orders WHERE customerId = ? AND salonId = ? ORDER BY createdAt DESC LIMIT 3',
       cid,
+      salonId,
     );
     const popular = await all(
       `SELECT s.*, COUNT(sr.id) AS bookings
@@ -75,8 +96,9 @@ customerRouter.get(
       cid,
     );
     const visitsThisMonth = await scalar<number>(
-      "SELECT COUNT(*) FROM service_records WHERE customerId = ? AND completedAt >= to_char(date_trunc('month', CURRENT_DATE), 'YYYY-MM-DD')",
+      "SELECT COUNT(*) FROM service_records WHERE customerId = ? AND salonId = ? AND completedAt >= to_char(date_trunc('month', CURRENT_DATE), 'YYYY-MM-DD')",
       cid,
+      salonId,
     );
 
     res.json({
@@ -156,8 +178,9 @@ customerRouter.get(
   handler(async (req, res) => {
     const appt = await getAppointment(req.params.id!);
     if (!appt) throw notFound('Booking not found.');
-    /* Row level security: a customer can only read their own booking. */
-    if (appt.customerId !== req.auth!.id && req.auth!.role === 'customer') throw forbidden();
+    /* Row level security: customers read only their own bookings; staff must
+     * belong to the same salon and branch. */
+    await assertAppointmentAccess(req, appt);
     res.json({ appointment: appt });
   }),
 );
@@ -169,7 +192,7 @@ customerRouter.post(
     const body = z.object({ reason: z.string().max(300).optional() }).parse(req.body ?? {});
     const appt = await getAppointment(req.params.id!);
     if (!appt) throw notFound('Booking not found.');
-    if (appt.customerId !== req.auth!.id && req.auth!.role === 'customer') throw forbidden();
+    await assertAppointmentAccess(req, appt);
     if (!['booked', 'confirmed'].includes(appt.status)) {
       throw badRequest('Only a booked or confirmed appointment can be cancelled.');
     }
@@ -178,6 +201,7 @@ customerRouter.post(
       appointmentId: appt.id,
       status: 'cancelled',
       reason: body.reason ?? 'Cancelled by customer',
+      salonId: appt.salonId,
     });
     res.json({ appointment: updated });
   }),
@@ -196,27 +220,48 @@ customerRouter.post(
       .parse(req.body);
     const appt = await getAppointment(req.params.id!);
     if (!appt) throw notFound('Booking not found.');
-    if (appt.customerId !== req.auth!.id && req.auth!.role === 'customer') throw forbidden();
-    if (['completed', 'cancelled'].includes(appt.status)) {
-      throw badRequest('That appointment can no longer be moved.');
+    await assertAppointmentAccess(req, appt);
+    if (!['booked', 'confirmed'].includes(appt.status)) {
+      throw badRequest('Only a booked or confirmed appointment can be rescheduled.');
     }
 
     const start = timeToMinutes(body.startTime);
     const end = start + appt.durationMinutes;
-    const staffId = await pickAvailableStaff(appt.branchId, body.date, start, end, body.staffId ?? appt.staffId);
-    if (!staffId) throw conflict('That time is not available for the selected stylist.');
+    assertSlotNotInPast(body.date, start);
 
-    await run(
-      'UPDATE appointments SET date = ?, startTime = ?, endTime = ?, staffId = ?, updatedAt = ? WHERE id = ?',
-      body.date,
-      body.startTime,
-      minutesToTime(end),
-      staffId,
-      new Date().toISOString(),
-      appt.id,
-    );
-    await audit(req.auth!.id, 'appointment.reschedule', 'appointment', appt.id, { date: body.date, startTime: body.startTime }, req.ip);
-    res.json({ appointment: await getAppointment(appt.id) });
+    const updated = await tx(async () => {
+      const current = await one<DbRow>('SELECT * FROM appointments WHERE id = ? AND salonId = ?', appt.id, appt.salonId);
+      if (!current) throw notFound('Booking not found.');
+      if (!['booked', 'confirmed'].includes(current.status)) {
+        throw conflict('That appointment can no longer be moved.');
+      }
+      const staffId = await pickAvailableStaff(appt.branchId, body.date, start, end, body.staffId ?? appt.staffId, {
+        salonId: appt.salonId,
+        excludeAppointmentId: appt.id,
+      });
+      if (!staffId) throw conflict('That time is not available for the selected stylist.');
+      await run(
+        'UPDATE appointments SET date = ?, startTime = ?, endTime = ?, staffId = ?, updatedAt = ? WHERE id = ? AND salonId = ?',
+        body.date,
+        body.startTime,
+        minutesToTime(end),
+        staffId,
+        new Date().toISOString(),
+        appt.id,
+        appt.salonId,
+      );
+      await audit(
+        req.auth!.id,
+        'appointment.reschedule',
+        'appointment',
+        appt.id,
+        { date: body.date, startTime: body.startTime },
+        req.ip,
+        appt.salonId,
+      );
+      return getAppointment(appt.id);
+    });
+    res.json({ appointment: updated });
   }),
 );
 
@@ -451,12 +496,18 @@ customerRouter.patch(
       })
       .parse(req.body);
     const now = new Date().toISOString();
+    const salonId = await scopedSalonId(req.auth!);
     if (body.name) await run('UPDATE users SET name = ?, updatedAt = ? WHERE id = ?', body.name, now, customerId(req));
     if (body.email !== undefined) await run('UPDATE users SET email = ?, updatedAt = ? WHERE id = ?', body.email, now, customerId(req));
     if (body.birthday !== undefined) {
-      await run('UPDATE customer_profiles SET birthday = ? WHERE customerId = ?', body.birthday, customerId(req));
+      await run(
+        'UPDATE customer_profiles SET birthday = ? WHERE customerId = ? AND salonId = ?',
+        body.birthday,
+        customerId(req),
+        salonId,
+      );
     }
-    const salonId = await scopedSalonId(req.auth!);
+    await audit(customerId(req), 'customer.profile.update', 'user', customerId(req), body, req.ip, salonId);
     res.json({ profile: await customerProfile(salonId, customerId(req)) });
   }),
 );
@@ -474,11 +525,17 @@ customerRouter.patch(
         quietHoursEnd: z.string().regex(/^\d{2}:\d{2}$/).optional(),
       })
       .parse(req.body);
+    const salonId = await scopedSalonId(req.auth!);
     const next = await savePreferences(customerId(req), body);
     if (body.promotionalConsent !== undefined) {
-      await run('UPDATE customer_profiles SET marketingConsent = ? WHERE customerId = ?', body.promotionalConsent, customerId(req));
+      await run(
+        'UPDATE customer_profiles SET marketingConsent = ? WHERE customerId = ? AND salonId = ?',
+        body.promotionalConsent ? 1 : 0,
+        customerId(req),
+        salonId,
+      );
     }
-    await audit(customerId(req), 'customer.preferences', 'user', customerId(req), body, req.ip);
+    await audit(customerId(req), 'customer.preferences', 'user', customerId(req), body, req.ip, salonId);
     res.json({ preferences: next });
   }),
 );

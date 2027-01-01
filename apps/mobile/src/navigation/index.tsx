@@ -17,7 +17,7 @@ function AuthNavigator() {
   return (
     <AuthStack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
       <AuthStack.Screen name="SignIn" component={SignInScreen} options={{ animation: 'fade' }} />
-      <AuthStack.Screen name="AddSalon" component={AddSalonScreen} />
+      <AuthStack.Screen name="AddSalonAuth" component={AddSalonScreen} />
       <AuthStack.Screen name="ServerSettings" component={ServerSettingsScreen} />
     </AuthStack.Navigator>
   );

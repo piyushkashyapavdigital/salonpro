@@ -6,9 +6,10 @@
 /**
  * Session state for both apps.
  *
- * A bearer token in AsyncStorage is the whole session: the provider restores it
- * on launch, keeps the user object fresh, and reacts to a 401 from anywhere by
- * dropping back to the sign-in screen (see `onSignedOut` in `api.ts`).
+ * A bearer token in secure storage (Android Keystore / iOS Keychain) is the
+ * whole session: the provider restores it on launch, keeps the user object
+ * fresh, and reacts to a 401 from anywhere by dropping back to the sign-in
+ * screen (see `onSignedOut` in `api.ts`).
  */
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { initApiBase, initToken, onSignedOut, setToken } from './api';
@@ -46,7 +47,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     (async () => {
-      await Promise.all([initApiBase(), initToken()]);
+      // Read the server address before the token: if an old http:// base is
+      // rejected in a release build, its token is cleared before it can be read.
+      await initApiBase();
+      await initToken();
       try {
         const me = await auth.me();
         if (!mounted.current) return;

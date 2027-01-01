@@ -114,7 +114,9 @@ export function ServicesScreen() {
         <MaterialIcons name="arrow-back" size={22} color={colors.ink800} onPress={() => navigation.goBack()} />
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>Services</Text>
-          <Text style={styles.sub}>{rows.length} on the menu</Text>
+          <Text style={styles.sub}>
+            {rows.length} service{rows.length === 1 ? '' : 's'} on the menu
+          </Text>
         </View>
         {canManage ? (
           <Button label={creating ? 'Close' : 'New'} size="sm" onPress={() => setCreating((value) => !value)} />

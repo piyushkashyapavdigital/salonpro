@@ -38,7 +38,7 @@ export function PlatformSalonsScreen() {
     >
       <GradientHeader
         title="Salons"
-        subtitle="Tenants, owners and plan state"
+        subtitle="Salons, owners and plans"
         right={
           <Button
             label="New salon"
@@ -139,8 +139,8 @@ const styles = StyleSheet.create({
   rowTop: { flexDirection: 'row', alignItems: 'flex-start', gap: space(2) },
   name: { fontSize: font.size.md, fontWeight: font.weight.bold, color: colors.ink900 },
   meta: { fontSize: font.size.xs, color: colors.ink500, marginTop: 3 },
-  stats: { flexDirection: 'row', gap: space(2) },
-  stat: { flex: 1, backgroundColor: colors.ink50, borderRadius: radius.md, padding: space(2.5) },
+  stats: { flexDirection: 'row', flexWrap: 'wrap', gap: space(2) },
+  stat: { width: '48%', backgroundColor: colors.ink50, borderRadius: radius.md, padding: space(2.5) },
   statLabel: { fontSize: font.size.xs, color: colors.ink400 },
   statValue: { fontSize: font.size.sm, fontWeight: font.weight.bold, color: colors.ink800, marginTop: 2 },
   foot: { fontSize: font.size.xs, color: colors.ink300, textTransform: 'capitalize' },

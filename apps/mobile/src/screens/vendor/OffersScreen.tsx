@@ -240,7 +240,7 @@ export function OffersScreen() {
             <SectionTitle title="Coupons" />
             {(offers.data?.coupons.length ?? 0) === 0 ? (
               <Card>
-                <Empty icon="🏷" title="No coupons" message="Create one below — the server validates every code at checkout." />
+                <Empty icon="🏷" title="No coupons" message="Create one below — the discount is checked when a customer books." />
               </Card>
             ) : (
               offers.data!.coupons.map((coupon) => (

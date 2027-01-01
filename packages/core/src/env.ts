@@ -54,6 +54,52 @@ const NODE_ENV = str('NODE_ENV', 'development');
  */
 const ALLOW_DEV_OTP = bool('ALLOW_DEV_OTP', false);
 
+const RAZORPAY_KEY_ID = str('RAZORPAY_KEY_ID');
+const RAZORPAY_KEY_SECRET = str('RAZORPAY_KEY_SECRET');
+const RAZORPAY_WEBHOOK_SECRET = str('RAZORPAY_WEBHOOK_SECRET');
+
+/**
+ * Live payments are only safe when the checkout keys and the webhook secret
+ * are present together: without the webhook secret a real payment could never
+ * be verified asynchronously. Refuse to boot a misconfigured production server.
+ */
+if (
+  NODE_ENV === 'production' &&
+  (RAZORPAY_KEY_ID || RAZORPAY_KEY_SECRET || RAZORPAY_WEBHOOK_SECRET) &&
+  (!RAZORPAY_KEY_ID || !RAZORPAY_KEY_SECRET || !RAZORPAY_WEBHOOK_SECRET)
+) {
+  throw new Error(
+    'Razorpay is misconfigured: set RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET and RAZORPAY_WEBHOOK_SECRET together, or leave all three empty.',
+  );
+}
+if (NODE_ENV === 'production' && bool('ALLOW_PAYMENT_SIMULATION', false)) {
+  console.warn('[salonpro] ALLOW_PAYMENT_SIMULATION is ignored in production; simulated payments are disabled.');
+}
+if (NODE_ENV === 'production' && ALLOW_DEV_OTP) {
+  console.warn('[salonpro] ALLOW_DEV_OTP is enabled in production. Use a non-default DEV_LOGIN_PIN and demo-only data.');
+}
+
+/**
+ * Production demo guardrail: the developer PIN must be explicitly set to a
+ * non-default value and only demo accounts may be selected through dev-login.
+ */
+const configuredDevPin = str('DEV_LOGIN_PIN', '');
+const productionDevPinOk = Boolean(configuredDevPin && configuredDevPin !== '1234' && configuredDevPin.length >= 6);
+const devPinFallback = ALLOW_DEV_OTP || NODE_ENV !== 'production' ? '1234' : '';
+const DEV_LOGIN_PIN =
+  NODE_ENV !== 'production'
+    ? configuredDevPin || devPinFallback
+    : ALLOW_DEV_OTP
+      ? productionDevPinOk
+        ? configuredDevPin
+        : (() => {
+            console.warn(
+              '[salonpro] ALLOW_DEV_OTP is enabled in production without a strong, non-default DEV_LOGIN_PIN; developer PIN sign-in is disabled.',
+            );
+            return '';
+          })()
+      : '';
+
 /**
  * Session signing secret. In production a missing or placeholder secret must
  * never be used: a known constant would let anyone forge session hashes and
@@ -104,15 +150,22 @@ export const env = {
   otpProviderConfigured: bool('OTP_PROVIDER_CONFIGURED', false),
 
   /** Razorpay */
-  razorpayKeyId: str('RAZORPAY_KEY_ID'),
-  razorpayKeySecret: str('RAZORPAY_KEY_SECRET'),
-  razorpayWebhookSecret: str('RAZORPAY_WEBHOOK_SECRET'),
+  razorpayKeyId: RAZORPAY_KEY_ID,
+  razorpayKeySecret: RAZORPAY_KEY_SECRET,
+  razorpayWebhookSecret: RAZORPAY_WEBHOOK_SECRET,
   /**
    * Allows the built-in test checkout to post signed test payloads. Off by
-   * default in production: simulated payments must be an explicit choice, never
-   * a way for any signed-in customer to mint wallet balance.
+   * default everywhere: simulated payments must be an explicit non-production
+   * choice, never a way for any signed-in customer to mint wallet balance.
    */
-  allowPaymentSimulation: bool('ALLOW_PAYMENT_SIMULATION', NODE_ENV !== 'production'),
+  allowPaymentSimulation: NODE_ENV !== 'production' && bool('ALLOW_PAYMENT_SIMULATION', false),
+
+  /**
+   * Honour `X-Forwarded-For` / `X-Forwarded-Proto` only when the deployment
+   * explicitly says a trusted reverse proxy sits in front of it. Direct
+   * deployments use the socket peer address and ignore spoofable headers.
+   */
+  trustProxy: bool('TRUST_PROXY', false),
 
   /** Notifications */
   whatsappToken: str('WHATSAPP_ACCESS_TOKEN'),
@@ -139,13 +192,11 @@ export const env = {
   /**
    * PIN for the demo-only developer sign-in (`POST /api/auth/dev-login`).
    *
-   * A development server and a hosted **demo** (one with `ALLOW_DEV_OTP` on —
-   * the mode where the one-time code is shown on screen anyway) use the
-   * documented default `1234`; set `DEV_LOGIN_PIN` to choose another. A real
-   * deployment — demo mode off — gets no default at all, and the route is
-   * closed there regardless.
+   * Development/test servers default to the documented `1234`; in production
+   * the PIN is only accepted when `DEV_LOGIN_PIN` is explicitly set to a
+   * non-default value (at least 6 characters) — otherwise the route is closed.
    */
-  devLoginPin: str('DEV_LOGIN_PIN', '') || (ALLOW_DEV_OTP || NODE_ENV !== 'production' ? '1234' : ''),
+  devLoginPin: DEV_LOGIN_PIN,
 
   /**
    * Postgres pool size. Serverless platforms run many short-lived instances per
@@ -156,7 +207,7 @@ export const env = {
 } as const;
 
 export const integrations = {
-  razorpayLive: Boolean(env.razorpayKeyId && env.razorpayKeySecret),
+  razorpayLive: Boolean(env.razorpayKeyId && env.razorpayKeySecret && env.razorpayWebhookSecret),
   razorpayWebhook: Boolean(env.razorpayWebhookSecret),
   whatsapp: Boolean(env.whatsappToken && env.whatsappPhoneId),
   push: Boolean(env.vapidPublicKey && env.vapidPrivateKey),

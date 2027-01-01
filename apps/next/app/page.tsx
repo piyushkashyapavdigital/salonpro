@@ -1,162 +1,297 @@
-import styles from './landing.module.css';
+'use client';
 
-const ROOMS = [
-  {
-    name: 'Client',
-    tag: 'For customers',
-    text: 'Book a service in a few taps, pay from a prepaid wallet, see every visit, and keep rewards in one place.',
-    points: ['Book by stylist or any chair', 'Wallet with clear cash and bonus split', 'Private feedback on each visit'],
-  },
-  {
-    name: 'Vendor',
-    tag: 'For salons',
-    text: 'Run the day from one screen: today\'s chairs, status changes, customers, money and the team.',
-    points: ['Live schedule and walk-ins', 'Refunds, ledger and reports', 'Staff, services, offers and reminders'],
-  },
-  {
-    name: 'Platform',
-    tag: 'For the operator',
-    text: 'See every salon, manage tenants and plans, and read a complete audit trail.',
-    points: ['Salon directory and status', 'Owner and plan management', 'Platform-wide audit log'],
-  },
+import React, { useEffect, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import {
+  ArrowRight,
+  Building2,
+  ChevronRight,
+  LockKeyhole,
+  Phone,
+  Scissors,
+  UserRound,
+} from 'lucide-react';
+import { errorText, isNoSalonError, useSession, workspaceHome, type LoginRole } from '@/lib/session';
+import { Alert, Avatar, Badge, Button, Card, Field, Input, Skeleton } from '@/components/ui';
+import { Brand } from '@/components/shell';
+import { cn } from '@/lib/utils';
+
+const ROLES: { role: LoginRole; label: string; hint: string; icon: typeof UserRound }[] = [
+  { role: 'customer', label: 'Client', hint: 'Book visits', icon: UserRound },
+  { role: 'salon_owner', label: 'Salon', hint: 'Run the floor', icon: Scissors },
+  { role: 'super_admin', label: 'Admin', hint: 'All salons', icon: Building2 },
 ];
 
-const FEATURES = [
-  { title: 'Append-only wallet ledger', text: 'Balances are always the sum of posted entries. Cash and promotional bonus never blur.' },
-  { title: 'Verified payments only', text: 'Nothing is marked paid until the server verifies the provider signature.' },
-  { title: 'Referral rewards that hold up', text: 'Rewards unlock on the first completed and paid visit, with caps and reversal.' },
-  { title: 'Honest notifications', text: 'No message is ever marked sent unless a real provider accepted it.' },
-  { title: 'Server-decided reviews', text: 'Happy customers get the Google hand-off; private feedback stays with the salon.' },
-  { title: 'Role-based access', text: 'Every request is scoped to the session. A hidden button is not security.' },
-];
+const ROLE_LABEL: Record<LoginRole, string> = {
+  customer: 'Client',
+  salon_owner: 'Salon',
+  super_admin: 'Admin',
+};
 
-const STEPS = [
-  { n: '1', title: 'Sign in with a phone code', text: 'No passwords to remember. One account opens the workspace your role belongs to.' },
-  { n: '2', title: 'Book, serve, settle', text: 'Clients book and pay; the salon manages the day; each visit becomes a receipt.' },
-  { n: '3', title: 'Bring people back', text: 'Wallet bonus, referrals and reminders do the follow-up without extra staff.' },
-];
+function workspaceLabel(home: string): string {
+  if (home === '/admin') return 'Admin console';
+  if (home === '/salon') return 'Salon workspace';
+  return 'Client workspace';
+}
 
-export default function LandingPage() {
+export default function EntryPage() {
+  const router = useRouter();
+  const { ready, session, remembered, signIn, signOut, forgetRemembered } = useSession();
+  const [role, setRole] = useState<LoginRole>('customer');
+  const [phone, setPhone] = useState('');
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [needSalon, setNeedSalon] = useState(false);
+
+  useEffect(() => {
+    if (remembered && !session) setRole(remembered.role);
+  }, [remembered, session]);
+
+  const enter = async (nextRole: LoginRole, nextPhone: string, nextName: string, key: string) => {
+    setError(null);
+    setNeedSalon(false);
+    const clean = nextPhone.replace(/\D/g, '').slice(-10);
+    if (clean.length !== 10) {
+      setError('Enter a 10 digit mobile number.');
+      return;
+    }
+    setBusy(key);
+    try {
+      const next = await signIn({ role: nextRole, phone: clean, name: nextName.trim() || undefined });
+      router.replace(workspaceHome(next.user));
+    } catch (err) {
+      if (isNoSalonError(err)) {
+        setNeedSalon(true);
+        setError('No salon yet. Create your salon to continue.');
+      } else {
+        setError(errorText(err));
+      }
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const rememberedRole = remembered ? ROLES.find((r) => r.role === remembered.role) : null;
+  const activeRole = session
+    ? session.user.role === 'super_admin'
+      ? 'super_admin'
+      : session.user.role === 'customer'
+        ? 'customer'
+        : 'salon_owner'
+    : null;
+
+  if (!ready) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-background px-5">
+        <div className="w-full max-w-sm space-y-4">
+          <Skeleton className="h-9 w-36" />
+          <Skeleton className="h-36 w-full" />
+          <Skeleton className="h-24 w-full" />
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className={styles.page}>
-      <header className={styles.nav}>
-        <div className={styles.container}>
-          <a href="#top" className={styles.brand} aria-label="SalonPro home">
-            <span className={styles.mark}>S</span>
-            <span>SalonPro</span>
-          </a>
-          <nav className={styles.links} aria-label="Primary">
-            <a href="#workspaces">Workspaces</a>
-            <a href="#features">Features</a>
-            <a href="#how">How it works</a>
-          </nav>
-          <a href="#get" className={styles.navCta}>Get the app</a>
+    <div className="min-h-screen bg-background">
+      <header className="border-b border-line/80">
+        <div className="mx-auto flex h-15 w-full max-w-5xl items-center justify-between px-5 sm:px-8">
+          <Brand />
+          <span className="hidden text-xs text-muted-foreground sm:inline">Saved on this device</span>
         </div>
       </header>
 
-      <main id="top">
-        <section className={styles.hero}>
-          <div className={styles.container}>
-            <span className={styles.badge}>Client · Salon · Platform</span>
-            <h1 className={styles.heroTitle}>One app for the chair and the counter.</h1>
-            <p className={styles.heroLede}>
-              SalonPro gives customers a simple way to book and pay, gives salons a calm daily workspace,
-              and gives the operator a clear view of every tenant.
+      <main className="mx-auto w-full max-w-5xl px-5 py-10 sm:px-8 sm:py-14">
+        <div className="grid gap-10 lg:grid-cols-[1.05fr_0.95fr] lg:items-start lg:gap-14">
+          <div>
+            <p className="text-sm text-muted-foreground">Your workspace</p>
+            <h1 className="mt-2 font-display text-5xl font-medium leading-[0.94] tracking-[-0.04em] text-foreground sm:text-[64px]">
+              Sign in to<br />SalonPro.
+            </h1>
+            <p className="mt-5 max-w-md text-sm leading-relaxed text-ink-soft">
+              Choose the workspace you work in. No password or SMS — the account is kept on this device.
             </p>
-            <div className={styles.heroActions}>
-              <a href="#get" className={styles.primaryButton}>Get SalonPro</a>
-              <a href="#workspaces" className={styles.secondaryButton}>See the workspaces</a>
-            </div>
-          </div>
-        </section>
 
-        <section id="workspaces" className={styles.section}>
-          <div className={styles.container}>
-            <div className={styles.sectionHead}>
-              <h2 className={styles.sectionTitle}>Three workspaces, one app</h2>
-              <p className={styles.sectionLede}>The server decides which room you enter from your role.</p>
-            </div>
-            <div className={styles.grid3}>
-              {ROOMS.map((room) => (
-                <article key={room.name} className={styles.card}>
-                  <span className={styles.cardTag}>{room.tag}</span>
-                  <h3 className={styles.cardTitle}>{room.name}</h3>
-                  <p className={styles.cardText}>{room.text}</p>
-                  <ul className={styles.list}>
-                    {room.points.map((point) => (
-                      <li key={point}>{point}</li>
-                    ))}
-                  </ul>
-                </article>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section id="features" className={styles.sectionAlt}>
-          <div className={styles.container}>
-            <div className={styles.sectionHead}>
-              <h2 className={styles.sectionTitle}>Built on rules that hold</h2>
-              <p className={styles.sectionLede}>Money, access and messages are checked on the server, every time.</p>
-            </div>
-            <div className={styles.grid3}>
-              {FEATURES.map((feature) => (
-                <article key={feature.title} className={styles.feature}>
-                  <h3 className={styles.featureTitle}>{feature.title}</h3>
-                  <p className={styles.cardText}>{feature.text}</p>
-                </article>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section id="how" className={styles.section}>
-          <div className={styles.container}>
-            <div className={styles.sectionHead}>
-              <h2 className={styles.sectionTitle}>How it works</h2>
-            </div>
-            <ol className={styles.steps}>
-              {STEPS.map((step) => (
-                <li key={step.n} className={styles.step}>
-                  <span className={styles.stepNum}>{step.n}</span>
-                  <div>
-                    <h3 className={styles.featureTitle}>{step.title}</h3>
-                    <p className={styles.cardText}>{step.text}</p>
+            {session ? (
+              <Card className="mt-7">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <Avatar name={session.user.name} />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-semibold text-foreground">{session.user.name}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {activeRole ? ROLE_LABEL[activeRole] : 'Member'} · {session.user.phone}
+                      </p>
+                    </div>
                   </div>
-                </li>
-              ))}
-            </ol>
-          </div>
-        </section>
+                  <Badge tone="brand">Signed in</Badge>
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <Button onClick={() => router.push(workspaceHome(session.user))} className="flex-1 sm:flex-none">
+                    Open {workspaceLabel(workspaceHome(session.user))}
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                  <Button
+                    variant="outline"
+                    loading={busy === 'session-signout'}
+                    onClick={async () => {
+                      setBusy('session-signout');
+                      await signOut();
+                      setBusy(null);
+                    }}
+                  >
+                    Sign out
+                  </Button>
+                </div>
+                <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+                  This device keeps your account after sign out, so you can return without typing your number again.
+                </p>
+              </Card>
+            ) : remembered && rememberedRole ? (
+              <Card className="mt-7">
+                <p className="text-xs font-medium text-muted-foreground">Remembered on this device</p>
+                <div className="mt-4 flex items-center gap-3">
+                  <Avatar name={remembered.name || rememberedRole.label} size="lg" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-display text-xl font-medium tracking-[-0.02em] text-foreground">
+                      {remembered.name || rememberedRole.label}
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {rememberedRole.label} workspace · {remembered.phone}
+                    </p>
+                  </div>
+                  <rememberedRole.icon className="h-4 w-4 shrink-0 text-ink-faint" />
+                </div>
+                <div className="mt-5 flex flex-col gap-2 sm:flex-row">
+                  <Button
+                    className="flex-1"
+                    loading={busy === 'remembered'}
+                    onClick={() => void enter(remembered.role, remembered.phone, remembered.name, 'remembered')}
+                  >
+                    Continue as {remembered.name || rememberedRole.label}
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                  <Button variant="ghost" onClick={forgetRemembered}>
+                    Forget
+                  </Button>
+                </div>
+              </Card>
+            ) : null}
 
-        <section id="get" className={styles.cta}>
-          <div className={styles.container}>
-            <div className={styles.ctaBox}>
-              <h2 className={styles.ctaTitle}>Ready to simplify your salon?</h2>
-              <p className={styles.ctaText}>
-                Install the Android app and sign in with your mobile number. Staff, services and offers are managed from the same app.
-              </p>
-              <div className={styles.heroActions}>
-                <a className={styles.primaryButton} href="mailto:hello@salonpro.app?subject=SalonPro%20setup">
-                  Contact us
-                </a>
-                <a href="#workspaces" className={styles.secondaryButton}>Explore the app</a>
+            <div className="mt-5 flex items-start gap-2.5 border-l-2 border-brand/30 pl-3.5 text-xs leading-relaxed text-muted-foreground">
+              <LockKeyhole className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+              <span>Private to this device. Signing out keeps the remembered account here; use Forget to remove it.</span>
+            </div>
+          </div>
+
+          <Card className="p-5 sm:p-7">
+            <h2 className="font-display text-2xl font-medium tracking-[-0.025em] text-foreground">
+              {remembered || session ? 'Use another account' : 'Choose a workspace'}
+            </h2>
+            <p className="mt-1 text-sm text-muted-foreground">Pick a role, then enter the mobile number linked to it.</p>
+
+            <div className="mt-5">
+              <p className="mb-2 text-xs font-medium text-muted-foreground">Workspace</p>
+              <div className="grid grid-cols-3 gap-2">
+                {ROLES.map((item) => {
+                  const Icon = item.icon;
+                  const active = role === item.role;
+                  return (
+                    <button
+                      key={item.role}
+                      type="button"
+                      onClick={() => {
+                        setRole(item.role);
+                        setError(null);
+                        setNeedSalon(false);
+                      }}
+                      className={cn(
+                        'sp-press flex flex-col items-start gap-2 rounded-xl border p-3 text-left',
+                        active ? 'border-ink bg-card' : 'border-line bg-transparent hover:border-ink/25 hover:bg-card',
+                      )}
+                    >
+                      <span
+                        className={cn(
+                          'flex size-7 items-center justify-center rounded-full',
+                          active ? 'bg-ink text-canvas' : 'bg-secondary text-ink-soft',
+                        )}
+                      >
+                        <Icon className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="text-sm font-semibold text-foreground">{item.label}</span>
+                      <span className="-mt-1 text-[11px] leading-none text-muted-foreground">{item.hint}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
-          </div>
-        </section>
-      </main>
 
-      <footer className={styles.footer}>
-        <div className={styles.container}>
-          <span>© {new Date().getFullYear()} SalonPro</span>
-          <nav className={styles.footerLinks} aria-label="Footer">
-            <a href="#workspaces">Workspaces</a>
-            <a href="#features">Features</a>
-            <a href="mailto:hello@salonpro.app">Contact</a>
-          </nav>
+            <form
+              className="mt-5 space-y-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void enter(role, phone, name, 'form');
+              }}
+            >
+              {error ? (
+                <Alert tone="error">
+                  {error}
+                  {needSalon ? (
+                    <Link
+                      href={`/add-salon?name=${encodeURIComponent(name)}&phone=${encodeURIComponent(phone.replace(/\D/g, '').slice(-10))}`}
+                      className="ml-2 inline-flex items-center gap-1 font-semibold underline"
+                    >
+                      Create your salon <ChevronRight className="h-3.5 w-3.5" />
+                    </Link>
+                  ) : null}
+                </Alert>
+              ) : null}
+
+              {role !== 'super_admin' ? (
+                <Field label="Your name">
+                  <Input
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder={role === 'customer' ? 'Neha Sharma' : 'Nisha Rao'}
+                    autoComplete="name"
+                  />
+                </Field>
+              ) : null}
+              <Field label="Mobile number">
+                <div className="relative">
+                  <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value.replace(/[^\d\s+]/g, ''))}
+                    placeholder="98765 43210"
+                    inputMode="tel"
+                    maxLength={14}
+                    className="pl-9 tabular-nums"
+                    autoComplete="tel"
+                  />
+                </div>
+              </Field>
+              <Button type="submit" size="lg" className="w-full" loading={busy === 'form'}>
+                Continue to {ROLE_LABEL[role]}
+                <ArrowRight className="h-4 w-4" />
+              </Button>
+            </form>
+
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <Link href="/add-salon" className="font-medium text-foreground hover:underline">
+                New salon? Add your salon
+              </Link>
+              {remembered && !session ? (
+                <button type="button" onClick={forgetRemembered} className="text-muted-foreground hover:text-foreground">
+                  Forget this device
+                </button>
+              ) : null}
+            </div>
+          </Card>
         </div>
-      </footer>
+      </main>
     </div>
   );
 }

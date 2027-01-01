@@ -9,9 +9,13 @@
  */
 export const BUILD_API_BASE = 'https://salonpro-rosy.vercel.app';
 
+/** True in Metro/debug builds, false in release bundles. */
+export function isDevBuild(): boolean {
+  return typeof __DEV__ !== 'undefined' && __DEV__;
+}
+
 /** One-tap LAN options, shown in development builds only. Release builds are HTTPS-only. */
-const DEV_BUILD = typeof __DEV__ !== 'undefined' && __DEV__;
-export const SERVER_PRESETS: string[] = DEV_BUILD
+export const SERVER_PRESETS: string[] = isDevBuild()
   ? ['http://192.168.1.34:4000', 'http://10.0.2.2:4000']
   : [];
 

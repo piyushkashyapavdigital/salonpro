@@ -11,6 +11,7 @@ import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { admin } from '../../shared/endpoints';
+import { isLocalMode } from '../../shared/api';
 import { useAsync } from '../../shared/hooks';
 import { Badge, Banner, Card, Chip, Empty, Loading, SectionTitle, StatTile } from '../../shared/components';
 import { colors, font, radius, space } from '../../shared/theme';
@@ -58,6 +59,7 @@ function ReviewCard({ review }: { review: SalonReview }) {
 
 export function ReviewsScreen() {
   const navigation = useNavigation<any>();
+  const local = isLocalMode();
   const reviews = useAsync(() => admin.reviews({ limit: 200 }), []);
   const [filter, setFilter] = useState<Filter>('all');
 
@@ -75,7 +77,7 @@ export function ReviewsScreen() {
         <MaterialIcons name="arrow-back" size={22} color={colors.ink800} onPress={() => navigation.goBack()} />
         <View style={{ flex: 1 }}>
           <Text style={styles.title}>Reviews</Text>
-          <Text style={styles.sub}>Google hand-offs and private feedback</Text>
+          <Text style={styles.sub}>{local ? 'Customer ratings and notes' : 'Google hand-offs and private feedback'}</Text>
         </View>
       </View>
 
@@ -89,7 +91,11 @@ export function ReviewsScreen() {
         <Banner
           tone="info"
           title="How this works"
-          message="Only the salon team can see this feedback. 4–5★ customers can choose to share their words on Google; 1–3★ feedback stays private here."
+          message={
+            local
+              ? 'Only the salon team can see this feedback. Customers rate a completed visit and can add a note in the app.'
+              : 'Only the salon team can see this feedback. 4–5★ customers can choose to share their words on Google; 1–3★ feedback stays private here.'
+          }
         />
 
         {reviews.loading && !reviews.data ? (
@@ -102,8 +108,8 @@ export function ReviewsScreen() {
                 <StatTile label="Total" value={String(stats?.total ?? 0)} />
               </View>
               <View style={styles.statsRow}>
-                <StatTile label="Google hand-offs" value={String(stats?.googleRedirected ?? 0)} tone={colors.mint} />
-                <StatTile label="Private (1–3★)" value={String(stats?.privateFeedback ?? 0)} tone={stats?.privateFeedback ? colors.rose : colors.ink800} />
+                <StatTile label={local ? 'Positive (4–5★)' : 'Google hand-offs'} value={String(local ? all.filter((r) => r.rating >= 4).length : stats?.googleRedirected ?? 0)} tone={colors.mint} />
+                <StatTile label="Private (1–3★)" value={String(local ? all.filter((r) => r.rating <= 3).length : stats?.privateFeedback ?? 0)} tone={stats?.privateFeedback ? colors.rose : colors.ink800} />
               </View>
               <View style={styles.breakdown}>
                 {[5, 4, 3, 2, 1].map((rating) => {
@@ -131,7 +137,7 @@ export function ReviewsScreen() {
 
             <View style={styles.chips}>
               <Chip label="All" active={filter === 'all'} onPress={() => setFilter('all')} />
-              <Chip label="4–5★ Google" active={filter === 'positive'} onPress={() => setFilter('positive')} />
+              <Chip label={local ? '4–5★' : '4–5★ Google'} active={filter === 'positive'} onPress={() => setFilter('positive')} />
               <Chip label="1–3★ private" active={filter === 'private'} onPress={() => setFilter('private')} />
             </View>
 
@@ -141,7 +147,7 @@ export function ReviewsScreen() {
                 <Empty
                   icon="⭐"
                   title="No reviews here yet"
-                  message="Share the hosted review link from Settings. Ratings will appear here as customers submit them."
+                  message="Reviews from completed visits appear here when customers rate their visit in the app."
                 />
               </Card>
             ) : (

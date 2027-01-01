@@ -273,7 +273,7 @@ const GUIDE_STEPS: Record<string, GuideStep[]> = {
     { icon: 'check-circle', title: 'Confirm booking', body: 'Tap the main blue button at the bottom to book. The visit then appears in Visits.' },
   ],
   'client:Visits': [
-    { icon: 'tabs', title: 'Upcoming and History', body: 'Switch between Upcoming and History with the two chips at the top.' },
+    { icon: 'view-list', title: 'Upcoming and History', body: 'Switch between Upcoming and History with the two chips at the top.' },
     { icon: 'event-note', title: 'Visit cards', body: 'Each card shows date, time, services, stylist, amount and status. Tap a card for details.' },
     { icon: 'add-circle', title: 'Book again', body: 'When a list is empty, tap Book now to create a new visit.' },
   ],
@@ -355,11 +355,11 @@ const GUIDE_STEPS: Record<string, GuideStep[]> = {
     { icon: 'person-add', title: 'Customer', body: 'Search an existing customer or enter name and phone for a new one.' },
     { icon: 'checklist', title: 'Services', body: 'Pick one or more services for this visit.' },
     { icon: 'schedule', title: 'Date and time', body: 'Pick the day and a free time slot.' },
-    { icon: 'check-circle', title: 'Save', body: 'Tap the blue button to create the booking and move to payment.' },
+    { icon: 'check-circle', title: 'Save', body: 'Tap the blue button to create the booking and open its details.' },
   ],
   'vendor:Analytics': [
     { icon: 'date-range', title: 'Time window', body: 'Choose 7, 30, 90 days or this month.' },
-    { icon: 'tabs', title: 'Tabs', body: 'Revenue, Retention and Top customers.' },
+    { icon: 'view-list', title: 'Tabs', body: 'Revenue, Retention and Top customers.' },
     { icon: 'bar-chart', title: 'Revenue', body: 'Day-by-day chart, the money story, payment methods and revenue by service.' },
     { icon: 'groups', title: 'Retention & top customers', body: 'Win-back numbers, repeat customers and the customers who spend the most.' },
   ],
@@ -379,7 +379,7 @@ const GUIDE_STEPS: Record<string, GuideStep[]> = {
     { icon: 'send', title: 'Run now', body: 'Queue reminders now. On this phone no message leaves the device — the screen tells you so.' },
   ],
   'vendor:Offers': [
-    { icon: 'tabs', title: 'Top-up offers, coupons, referrals', body: 'Switch between the three tabs at the top.' },
+    { icon: 'view-list', title: 'Top-up offers, coupons, referrals', body: 'Switch between the three tabs at the top.' },
     { icon: 'add-circle', title: 'Create', body: 'Add a top-up offer or a coupon with its code and discount.' },
     { icon: 'toggle-on', title: 'Turn on or off', body: 'Each offer and coupon has a switch to enable or pause it.' },
   ],
@@ -388,7 +388,7 @@ const GUIDE_STEPS: Record<string, GuideStep[]> = {
     { icon: 'rate-review', title: 'Customer reviews', body: 'Every rating and message left by customers, newest first.' },
   ],
   'vendor:Settings': [
-    { icon: 'storefront', title: 'Salon tab', body: 'Salon name, address, contact, wallet spending order, loyalty and Google reviews.' },
+    { icon: 'storefront', title: 'Salon tab', body: 'Salon name, address, contact, wallet spending order and loyalty. Google reviews show only when a server is set.' },
     { icon: 'store', title: 'Branches tab', body: 'Add a branch, close it, or mark a holiday date.' },
     { icon: 'manage-accounts', title: 'People & roles tab', body: 'Every user and their role. Owners can change roles and deactivate users.' },
     { icon: 'tour', title: 'Guide mode', body: 'Turn Guide mode on in More (or Profile) to see a tour on every screen.' },
@@ -399,14 +399,14 @@ const GUIDE_STEPS: Record<string, GuideStep[]> = {
   ],
   'vendor:AddSalon': [
     { icon: 'storefront', title: 'Add a salon', body: 'Enter the salon name, address and contact.' },
-    { icon: 'person', title: 'Owner', body: 'Owner name and 10 digit mobile number. With your own number, the salon is added to your login.' },
-    { icon: 'check-circle', title: 'Save', body: 'Tap Add salon and sign in. Your new salon opens straight away.' },
+    { icon: 'person', title: 'Owner', body: 'Owner name and 10 digit mobile number. Use your own number to open the new salon with your login, or another number to create a login for that owner.' },
+    { icon: 'check-circle', title: 'Save', body: 'Tap Add salon and continue. Signed-in owners stay signed in; a new owner is signed in to their salon.' },
   ],
 
   /* ---------------- Platform ---------------- */
   'platform:Overview': [
     { icon: 'space-dashboard', title: 'Platform console', body: 'Counts of salons, active salons and suspended salons at the top.' },
-    { icon: 'insights', title: 'Installation', body: 'Vendors, clients, appointments and completed value across this phone.' },
+    { icon: 'insights', title: 'At a glance', body: 'Vendors, clients, appointments and completed value across this phone.' },
     { icon: 'storefront', title: 'Newest salons', body: 'The latest salons. Tap one to open its details, or All salons for the full list.' },
   ],
   'platform:Salons': [
@@ -416,7 +416,7 @@ const GUIDE_STEPS: Record<string, GuideStep[]> = {
   ],
   'platform:SalonDetail': [
     { icon: 'storefront', title: 'Salon', body: 'Owner, contact, plan, branch, staff and customer counts.' },
-    { icon: 'toggle-on', title: 'Plan & status', body: 'Change the plan or suspend / reactivate the salon.' },
+    { icon: 'toggle-on', title: 'Plan & status', body: 'See the plan and suspend or reactivate the salon.' },
     { icon: 'store', title: 'Branches', body: 'Every branch with its address and status.' },
   ],
   'platform:CreateSalon': [
