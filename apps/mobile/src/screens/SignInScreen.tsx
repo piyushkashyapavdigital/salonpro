@@ -25,7 +25,7 @@ import { ApiError, isLocalMode } from '../shared/api';
 import { auth } from '../shared/endpoints';
 import { errorMessage } from '../shared/hooks';
 import { ServerCard } from '../shared/ServerCard';
-import { Banner, BrandMark, Button, Card, Field } from '../shared/components';
+import { Banner, Button, Card, Field } from '../shared/components';
 import { colors, font, radius, shadow, space } from '../shared/theme';
 import { APP_VERSION } from '../config';
 import type { Role } from '../core';
@@ -133,8 +133,7 @@ export function SignInScreen() {
         >
           <SafeAreaView edges={['top']} style={styles.content}>
             <View style={styles.brandRow}>
-              <BrandMark size={44} />
-              <Text style={styles.wordmark}>SalonPro</Text>
+              <Text style={styles.wordmark}>SalonPro<Text style={styles.wordmarkDot}>.</Text></Text>
             </View>
 
             <Text style={styles.title}>{local ? 'Welcome' : stage === 'phone' ? 'Sign in' : 'Enter your code'}</Text>
@@ -162,10 +161,10 @@ export function SignInScreen() {
                         style={[styles.roleCard, active && styles.roleCardActive]}
                       >
                         <View style={[styles.roleIcon, active && styles.roleIconActive]}>
-                          <MaterialIcons name={option.icon} size={22} color={active ? colors.brand500 : colors.ink500} />
+                          <MaterialIcons name={option.icon} size={22} color={active ? colors.brand200 : colors.ink500} />
                         </View>
                         <Text style={[styles.roleLabel, active && styles.roleLabelActive]}>{option.label}</Text>
-                        <Text style={styles.roleHint}>{option.hint}</Text>
+                        <Text style={[styles.roleHint, active && styles.roleHintActive]}>{option.hint}</Text>
                       </Pressable>
                     );
                   })}
@@ -303,25 +302,39 @@ const styles = StyleSheet.create({
   content: { paddingHorizontal: space(4), paddingTop: space(4), gap: space(3) },
 
   brandRow: { flexDirection: 'row', alignItems: 'center', gap: space(2.5), marginTop: space(2) },
-  wordmark: { fontSize: 22, fontWeight: font.weight.bold, color: colors.ink900, letterSpacing: -0.4 },
+  wordmark: {
+    fontFamily: font.family.display,
+    fontSize: 26,
+    fontWeight: font.weight.semibold,
+    color: colors.ink900,
+    letterSpacing: -0.6,
+  },
+  wordmarkDot: { color: colors.brand500 },
 
-  title: { fontSize: 32, fontWeight: font.weight.bold, color: colors.ink900, letterSpacing: -0.7, marginTop: space(5) },
-  subtitle: { fontSize: font.size.md, lineHeight: 22, color: colors.ink500, marginTop: -space(1) },
+  title: {
+    fontFamily: font.family.display,
+    fontSize: 36,
+    lineHeight: 38,
+    fontWeight: font.weight.semibold,
+    color: colors.ink900,
+    letterSpacing: -1.0,
+    marginTop: space(6),
+  },
+  subtitle: { fontFamily: font.family.body, fontSize: 14, lineHeight: 21, color: colors.ink500, marginTop: -space(1) },
 
   roles: { flexDirection: 'row', gap: space(2), marginTop: space(1) },
   roleCard: {
     flex: 1,
     alignItems: 'center',
     gap: 3,
-    paddingVertical: space(3),
+    paddingVertical: space(3.5),
     paddingHorizontal: space(1),
     borderRadius: radius.lg,
-    backgroundColor: colors.white,
-    borderWidth: 1.5,
-    borderColor: 'transparent',
-    ...shadow.card,
+    backgroundColor: colors.paper,
+    borderWidth: 1,
+    borderColor: colors.line,
   },
-  roleCardActive: { borderColor: colors.brand500, backgroundColor: colors.brand50 },
+  roleCardActive: { borderColor: colors.ink900, backgroundColor: colors.ink900 },
   roleIcon: {
     width: 42,
     height: 42,
@@ -331,16 +344,17 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     marginBottom: space(1),
   },
-  roleIconActive: { backgroundColor: colors.brand100 },
-  roleLabel: { fontSize: font.size.md, fontWeight: font.weight.semibold, color: colors.ink800 },
-  roleLabelActive: { color: colors.brand600 },
-  roleHint: { fontSize: 10, color: colors.ink500 },
+  roleIconActive: { backgroundColor: 'rgba(242,243,240,0.14)' },
+  roleLabel: { fontFamily: font.family.bodyBold, fontSize: 13.5, color: colors.ink800 },
+  roleLabelActive: { color: colors.canvas },
+  roleHint: { fontFamily: font.family.body, fontSize: 10, color: colors.ink500 },
+  roleHintActive: { color: 'rgba(242,243,240,0.62)' },
 
   panel: { padding: space(4), gap: space(3) },
-  codeInput: { fontSize: 24, letterSpacing: 8, textAlign: 'center', fontWeight: font.weight.semibold },
+  codeInput: { fontFamily: font.family.display, fontSize: 26, letterSpacing: 8, textAlign: 'center' },
   addSalon: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: space(1.5), paddingVertical: space(1) },
-  addSalonText: { fontSize: font.size.md, fontWeight: font.weight.semibold, color: colors.brand500 },
-  link: { fontSize: font.size.sm, fontWeight: font.weight.medium, color: colors.ink500 },
+  addSalonText: { fontFamily: font.family.bodyBold, fontSize: 14, color: colors.brand600 },
+  link: { fontFamily: font.family.bodyMedium, fontSize: font.size.sm, color: colors.ink500 },
 
   serverRow: {
     flexDirection: 'row',
@@ -349,6 +363,6 @@ const styles = StyleSheet.create({
     paddingVertical: space(2),
     paddingHorizontal: space(1),
   },
-  serverText: { flex: 1, fontSize: font.size.sm, fontWeight: font.weight.medium, color: colors.ink600 },
+  serverText: { flex: 1, fontFamily: font.family.bodyMedium, fontSize: font.size.sm, color: colors.ink600 },
   version: { fontSize: font.size.xs, color: colors.ink400, textAlign: 'center', marginTop: space(1) },
 });

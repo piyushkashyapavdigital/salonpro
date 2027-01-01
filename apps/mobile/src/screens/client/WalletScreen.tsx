@@ -311,7 +311,7 @@ const styles = StyleSheet.create({
     padding: space(4),
     ...shadow.card,
   },
-  offerLabel: { fontSize: font.size.xs, fontWeight: font.weight.bold, color: colors.brand600, textTransform: 'uppercase', letterSpacing: 0.6 },
+  offerLabel: { fontSize: font.size.xs, fontWeight: font.weight.bold, color: colors.brand600, letterSpacing: 0.6 },
   offerTotal: { fontSize: font.size.md, fontWeight: font.weight.bold, color: colors.ink900, marginTop: space(1) },
   offerBonus: { fontSize: font.size.sm, color: colors.mint, fontWeight: font.weight.semibold, marginTop: 2 },
   customHead: { flexDirection: 'row', alignItems: 'center', gap: space(2) },

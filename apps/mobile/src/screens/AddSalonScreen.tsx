@@ -151,5 +151,5 @@ const styles = StyleSheet.create({
   title: { fontSize: 30, fontWeight: font.weight.bold, color: colors.ink900, letterSpacing: -0.6, marginTop: space(2) },
   subtitle: { fontSize: font.size.md, lineHeight: 22, color: colors.ink500, marginTop: -space(1) },
   panel: { padding: space(4), gap: space(3) },
-  section: { fontSize: font.size.sm, fontWeight: font.weight.bold, color: colors.ink500, textTransform: 'uppercase', letterSpacing: 0.6 },
+  section: { fontSize: font.size.sm, fontWeight: font.weight.bold, color: colors.ink500, letterSpacing: 0.6 },
 });

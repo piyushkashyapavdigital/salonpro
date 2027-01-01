@@ -25,7 +25,7 @@ const Stack = createNativeStackNavigator<VendorStackParamList>();
 const Tabs = createBottomTabNavigator<VendorTabParamList>();
 
 const TAB_ICONS: Record<keyof VendorTabParamList, string> = {
-  Today: 'insights',
+  Today: 'home',
   Schedule: 'event-note',
   Customers: 'groups',
   Money: 'payments',

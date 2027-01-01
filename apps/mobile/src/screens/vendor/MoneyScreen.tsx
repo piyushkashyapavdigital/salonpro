@@ -287,7 +287,7 @@ const styles = StyleSheet.create({
   amount: { fontSize: font.size.md, fontWeight: font.weight.bold, color: colors.ink900 },
   refundForm: { marginTop: space(3), paddingTop: space(3), borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.ink100, gap: space(2) },
   actionRow: { flexDirection: 'row', gap: space(2) },
-  liabilityLabel: { fontSize: font.size.xs, color: colors.ink500, textTransform: 'uppercase', letterSpacing: 0.6 },
+  liabilityLabel: { fontSize: font.size.xs, color: colors.ink500, letterSpacing: 0.6 },
   liabilityValue: { fontSize: font.size.hero, fontWeight: font.weight.heavy, color: colors.brand700, letterSpacing: -1, marginBottom: space(4) },
   note: { fontSize: font.size.xs, color: colors.ink400, lineHeight: 18, marginTop: space(3) },
 });

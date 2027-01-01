@@ -315,7 +315,7 @@ const styles = StyleSheet.create({
   sub: { fontSize: font.size.sm, color: colors.ink500, marginTop: 2 },
   body: { padding: space(4), gap: space(3), paddingBottom: space(12) },
   chipRow: { gap: space(2), paddingVertical: space(1) },
-  category: { fontSize: font.size.xs, fontWeight: font.weight.bold, color: colors.ink400, textTransform: 'uppercase', letterSpacing: 0.8, marginTop: space(2) },
+  category: { fontSize: font.size.xs, fontWeight: font.weight.bold, color: colors.ink400, letterSpacing: 0.8, marginTop: space(2) },
   serviceRow: { flexDirection: 'row', alignItems: 'center', gap: space(3), backgroundColor: colors.white, borderRadius: radius.lg, padding: space(3.5), ...shadow.card },
   serviceRowActive: { borderWidth: 1.5, borderColor: colors.brand400 },
   serviceEmoji: { fontSize: 22 },

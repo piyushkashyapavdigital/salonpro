@@ -1,295 +1,472 @@
 /**
- * Today, at a glance: money collected, who came in, what is still pending, and
- * the schedule for the rest of the day.
- *
- * One call (`GET /admin/overview`) fills the whole screen, plus a health check
- * for the honest integrations strip at the bottom (a salon should be able to see
- * whether SMS/payments are actually connected).
+ * Today — the floor screen. It answers one question: who is in the chair now,
+ * who is next, and what needs a decision. Analytics live under Reports.
  */
-import React, { useCallback } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
-import LinearGradient from 'react-native-linear-gradient';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
-import { useAuth } from '../../shared/auth';
-import { admin, health } from '../../shared/endpoints';
-import { isLocalMode } from '../../shared/api';
-import { useAsync } from '../../shared/hooks';
-import { Badge, Banner, BarChart, Button, Card, Empty, Loading, Row, SectionTitle, StatTile } from '../../shared/components';
-import { colors, font, gradients, label, radius, space, statusColors, STATUS_LABEL } from '../../shared/theme';
-import { formatDate, formatDateLong, formatMoney, formatMoneyShort, formatTime12, isoDate } from '../../core';
+import { admin } from '../../shared/endpoints';
+import { errorMessage, useAsync } from '../../shared/hooks';
+import { Badge, Banner, Button, Card, Empty, Loading, SectionTitle } from '../../shared/components';
+import { colors, font, radius, space, statusColors, STATUS_LABEL } from '../../shared/theme';
+import { formatDate, formatMoney, formatTime12, isoDate } from '../../core';
+import type { Appointment } from '../../core';
+
+function greetingNow(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return 'Good morning';
+  if (hour < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function nextStepFor(status: string): { label: string; next: string } | null {
+  if (status === 'booked') return { label: 'Confirm booking', next: 'confirmed' };
+  if (status === 'confirmed') return { label: 'Check in', next: 'checked_in' };
+  if (status === 'checked_in') return { label: 'Start service', next: 'in_progress' };
+  return null;
+}
 
 export function OverviewScreen() {
   const navigation = useNavigation<any>();
-  const { user } = useAuth();
-  const overview = useAsync(() => admin.overview(), []);
-  const integrations = useAsync(async () => (await health()).integrations, []);
+  const [today] = useState(() => isoDate());
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
 
-  const data = overview.data;
-  const [date, setDate] = React.useState(isoDate());
+  const me = useAsync(() => admin.me(), []);
+  const list = useAsync(() => admin.appointments({ date: today }), [today]);
 
-  const refresh = useCallback(() => {
-    overview.refresh();
-    integrations.refresh();
-  }, [overview, integrations]);
+  const rows = useMemo(
+    () =>
+      [...(list.data?.appointments ?? [])].sort((a, b) =>
+        (a.date + a.startTime).localeCompare(b.date + b.startTime),
+      ),
+    [list.data],
+  );
 
-  if (overview.loading && !data) return <Loading label="Opening today's numbers…" />;
+  const live = rows.filter((a) => a.status === 'in_progress' || a.status === 'checked_in');
+  const upcoming = rows.filter(
+    (a) => a.status === 'booked' || a.status === 'confirmed' || a.status === 'checked_in' || a.status === 'in_progress',
+  );
+  const focus: Appointment | undefined = live[0] ?? upcoming[0];
+  const focusIsNow = focus ? focus.status === 'in_progress' || focus.status === 'checked_in' : false;
 
-  const kpi = data?.overview;
-  const trend = data?.trend ?? [];
+  const needsAttention = useMemo(() => {
+    const unpaid = rows.filter(
+      (a) => a.status === 'completed' && a.paymentStatus !== 'paid' && a.paidAmount < a.totalAmount,
+    );
+    const unconfirmed = rows.filter((a) => a.status === 'booked');
+    return [
+      ...unpaid.slice(0, 3).map((a) => ({ appointment: a, kind: 'unpaid' as const })),
+      ...unconfirmed.slice(0, 3).map((a) => ({ appointment: a, kind: 'booked' as const })),
+    ];
+  }, [rows]);
+
+  const firstName = me.data?.user?.name?.trim().split(/\s+/)[0] ?? 'there';
+  const salonName = me.data?.salon?.name ?? '';
+  const visitsLabel = `${rows.length} visit${rows.length === 1 ? '' : 's'} today`;
+
+  const changeStatus = async (appointment: Appointment, next: string, doneText: string) => {
+    setBusyId(appointment.id);
+    setNotice(null);
+    try {
+      await admin.setAppointmentStatus(appointment.id, { status: next });
+      setNotice({ tone: 'success', text: doneText });
+      await list.reload();
+    } catch (e) {
+      setNotice({ tone: 'error', text: errorMessage(e) });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const focusStep = focus ? nextStepFor(focus.status) : null;
 
   return (
     <SafeAreaView style={styles.root} edges={['top']}>
       <ScrollView
-        contentContainerStyle={{ paddingBottom: space(10) }}
+        contentContainerStyle={styles.scroll}
         showsVerticalScrollIndicator={false}
-        refreshControl={<RefreshControl refreshing={overview.refreshing} onRefresh={refresh} tintColor={colors.brand500} />}
+        refreshControl={
+          <RefreshControl
+            refreshing={list.refreshing}
+            onRefresh={() => {
+              me.refresh();
+              list.refresh();
+            }}
+            tintColor={colors.brand500}
+          />
+        }
       >
-        <LinearGradient colors={gradients.header as unknown as string[]} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.hero}>
-          <View style={styles.heroTop}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.heroRole}>{user?.role?.replace(/_/g, ' ') ?? 'staff'}</Text>
-              <Text style={styles.heroName}>{user?.name ?? 'Salon staff'}</Text>
-              <Text style={styles.heroDate}>{formatDateLong(date)}</Text>
-            </View>
-            <Pressable onPress={() => navigation.navigate('WalkIn')} style={styles.walkIn}>
-              <MaterialIcons name="person-add-alt" size={14} color={colors.ink900} />
-              <Text style={styles.walkInText}>Walk-in</Text>
-            </Pressable>
+        {/* Page head */}
+        <View style={styles.head}>
+          <View style={{ flex: 1 }}>
+            <Text style={styles.greeting}>{greetingNow()}</Text>
+            <Text style={styles.title}>{firstName}.</Text>
+            <Text style={styles.sub}>
+              {formatDate(today, { weekday: 'long', day: 'numeric', month: 'long' })}
+              {salonName ? ` · ${salonName}` : ''} · {visitsLabel}
+            </Text>
           </View>
+        </View>
 
-          <View style={styles.heroStats}>
-            <View>
-              <Text style={styles.heroStatLabel}>Collected today</Text>
-              <Text style={styles.heroStatValue}>{formatMoney(kpi?.revenueCollected ?? 0)}</Text>
-            </View>
-            <View>
-              <Text style={styles.heroStatLabel}>Visits</Text>
-              <Text style={styles.heroStatValue}>{kpi?.customersVisited ?? 0}</Text>
-            </View>
-            <View>
-              <Text style={styles.heroStatLabel}>Pending</Text>
-              <Text style={styles.heroStatValue}>{kpi?.pending ?? 0}</Text>
-            </View>
-          </View>
-        </LinearGradient>
+        <View style={styles.actionsRow}>
+          <Pressable
+            onPress={() => navigation.navigate('WalkIn')}
+            style={({ pressed }) => [styles.primaryPill, pressed && styles.pressed]}
+          >
+            <MaterialIcons name="add" size={18} color={colors.canvas} />
+            <Text style={styles.primaryPillText}>Add walk-in</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => navigation.navigate('Schedule')}
+            style={({ pressed }) => [styles.outlinePill, pressed && styles.pressed]}
+          >
+            <Text style={styles.outlinePillText}>Schedule</Text>
+          </Pressable>
+        </View>
 
-        <View style={styles.body}>
-          {overview.error ? <Banner tone="error" message={overview.error} action="Try again" onAction={overview.reload} /> : null}
+        {notice ? (
+          <Banner
+            tone={notice.tone}
+            message={notice.text}
+            action="Dismiss"
+            onAction={() => setNotice(null)}
+          />
+        ) : null}
+        {list.error ? (
+          <Banner tone="error" message={list.error} action="Try again" onAction={list.reload} />
+        ) : null}
 
-          {!isLocalMode() && integrations.data ? (
-            <Banner
-              tone={integrations.data.razorpayLive && integrations.data.otpDelivery ? 'success' : 'warning'}
-              title="Connections"
-              message={describeIntegrations(integrations.data)}
-            />
-          ) : null}
-
-          <SectionTitle title="Today's numbers" />
-          <Card>
-            <View style={styles.grid}>
-              <StatTile label="Booked" value={String(kpi?.appointmentsBooked ?? 0)} />
-              <StatTile label="Completed" value={String(kpi?.completed ?? 0)} tone={colors.mint} />
-              <StatTile label="Cancelled" value={String(kpi?.cancelled ?? 0)} tone={colors.rose} />
-            </View>
-            <View style={[styles.grid, { marginTop: space(4) }]}>
-              <StatTile label="New customers" value={String(kpi?.newCustomers ?? 0)} />
-              <StatTile label="Returning" value={String(kpi?.returningCustomers ?? 0)} />
-              <StatTile label="Walk-ins" value={String(kpi?.walkIns ?? 0)} />
-            </View>
-            <View style={styles.splitRow}>
-              <Row label="Paid from wallets" value={formatMoney(kpi?.walletPayments ?? 0)} />
-              <Row label="Direct payments" value={formatMoney(kpi?.directPayments ?? 0)} />
-              {kpi?.newRegistrations ? <Row label="New sign-ups" value={String(kpi.newRegistrations)} /> : null}
-            </View>
-          </Card>
-
-          <SectionTitle title="Last 7 days" action="Full reports" onAction={() => navigation.navigate('Analytics')} />
-          <Card>
-            {trend.length === 0 ? (
-              <Empty icon="📈" title="No trend yet" message="Once visits are recorded, revenue by day shows up here." />
+        {list.loading && !list.data ? (
+          <Loading label="Loading today…" />
+        ) : (
+          <>
+            {/* Focus card */}
+            {focus ? (
+              <View style={styles.focus}>
+                <View style={styles.focusTop}>
+                  <Text style={styles.focusKicker}>{focusIsNow ? 'In the chair now' : 'Next up today'}</Text>
+                  <Badge label={STATUS_LABEL[focus.status] ?? focus.status} {...statusColors(focus.status)} />
+                </View>
+                <Text style={styles.focusTime}>{formatTime12(focus.startTime)}</Text>
+                <Text style={styles.focusUntil}>
+                  until {formatTime12(focus.endTime)} · {focus.durationMinutes} min
+                </Text>
+                <Text style={styles.focusName}>{focus.customerName}</Text>
+                <Text style={styles.focusServices} numberOfLines={2}>
+                  {focus.services.map((s) => s.name).join(', ')}
+                  {focus.staffName ? ` · with ${focus.staffName}` : ''}
+                </Text>
+                <View style={styles.focusFoot}>
+                  <Text style={styles.focusAmount}>{formatMoney(focus.totalAmount)}</Text>
+                  <Text style={styles.focusPay}>
+                    {focus.paymentStatus === 'paid' ? 'Paid' : `${formatMoney(focus.paidAmount)} paid`}
+                  </Text>
+                </View>
+                <View style={styles.focusActions}>
+                  {focusStep ? (
+                    <Pressable
+                      disabled={busyId === focus.id}
+                      onPress={() =>
+                        changeStatus(
+                          focus,
+                          focusStep.next,
+                          `${focus.customerName} → ${STATUS_LABEL[focusStep.next] ?? focusStep.next}.`,
+                        )
+                      }
+                      style={({ pressed }) => [
+                        styles.focusPrimary,
+                        pressed && styles.pressed,
+                        busyId === focus.id && styles.dim,
+                      ]}
+                    >
+                      <Text style={styles.focusPrimaryText}>
+                        {busyId === focus.id ? 'Saving…' : focusStep.label}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                  <Pressable
+                    onPress={() => navigation.navigate('AppointmentDetail', { id: focus.id })}
+                    style={({ pressed }) => [styles.focusGhost, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.focusGhostText}>Open visit</Text>
+                  </Pressable>
+                </View>
+              </View>
             ) : (
-              <BarChart
-                data={trend.map((point) => ({
-                  label: formatDate(point.date, { day: 'numeric', month: 'short' }),
-                  value: point.revenue,
-                }))}
-                format={(value) => formatMoneyShort(value)}
-              />
+              <Card>
+                <Empty
+                  icon="✂️"
+                  title="No visits booked today"
+                  message="Add a walk-in when someone walks through the door, or open the calendar to plan ahead."
+                  action="Add a walk-in"
+                  onAction={() => navigation.navigate('WalkIn')}
+                />
+              </Card>
             )}
-          </Card>
 
-          <SectionTitle title="Rest of today" action="Schedule" onAction={() => navigation.navigate('Schedule')} />
-          {(data?.upcomingToday.length ?? 0) === 0 ? (
-            <Card>
-              <Empty
-                icon="🗓"
-                title="Nothing left today"
-                message="The calendar is clear. Tomorrow's appointments appear here after midnight."
-                action="Add a walk-in"
-                onAction={() => navigation.navigate('WalkIn')}
-              />
-            </Card>
-          ) : (
+            {/* Needs attention */}
+            {needsAttention.length > 0 ? (
+              <>
+                <SectionTitle title="Needs attention" />
+                <Card padded={false}>
+                  {needsAttention.map(({ appointment, kind }, index) => (
+                    <View key={`${kind}-${appointment.id}`} style={[styles.attRow, index > 0 && styles.dividerTop]}>
+                      <Pressable
+                        style={{ flex: 1 }}
+                        onPress={() => navigation.navigate('AppointmentDetail', { id: appointment.id })}
+                      >
+                        <Text style={styles.attTitle}>
+                          {kind === 'unpaid'
+                            ? `${appointment.customerName} has ${formatMoney(appointment.totalAmount - appointment.paidAmount)} due`
+                            : `${appointment.customerName} has not confirmed yet`}
+                        </Text>
+                        <Text style={styles.attSub}>
+                          {formatTime12(appointment.startTime)} · {appointment.services.map((s) => s.name).join(', ')}
+                        </Text>
+                      </Pressable>
+                      {kind === 'booked' ? (
+                        <Pressable
+                          disabled={busyId === appointment.id}
+                          onPress={() => changeStatus(appointment, 'confirmed', `${appointment.customerName} is confirmed.`)}
+                          style={({ pressed }) => [styles.smallPill, pressed && styles.pressed]}
+                        >
+                          <Text style={styles.smallPillText}>
+                            {busyId === appointment.id ? '…' : 'Confirm'}
+                          </Text>
+                        </Pressable>
+                      ) : (
+                        <Pressable
+                          onPress={() => navigation.navigate('AppointmentDetail', { id: appointment.id })}
+                          style={({ pressed }) => [styles.smallPill, pressed && styles.pressed]}
+                        >
+                          <Text style={styles.smallPillText}>Collect</Text>
+                        </Pressable>
+                      )}
+                    </View>
+                  ))}
+                </Card>
+              </>
+            ) : null}
+
+            {/* Today's line-up */}
+            <SectionTitle title="Today's line-up" action={`${rows.length} total`} />
+            {rows.length === 0 ? (
+              <Card>
+                <Empty icon="📅" title="Line-up is clear" message="Bookings for today will list here in time order." />
+              </Card>
+            ) : (
+              <Card padded={false}>
+                {rows.map((appointment, index) => {
+                  const paid = appointment.paymentStatus === 'paid';
+                  return (
+                    <Pressable
+                      key={appointment.id}
+                      onPress={() => navigation.navigate('AppointmentDetail', { id: appointment.id })}
+                      style={({ pressed }) => [styles.lineRow, index > 0 && styles.dividerTop, pressed && styles.rowPressed]}
+                    >
+                      <View style={styles.timeCol}>
+                        <Text style={styles.timeMain} numberOfLines={1}>
+                          {formatTime12(appointment.startTime)}
+                        </Text>
+                        <Text style={styles.timeSub}>{appointment.durationMinutes} min</Text>
+                      </View>
+                      <View style={{ flex: 1 }}>
+                        <View style={styles.lineHead}>
+                          <Text style={styles.lineName} numberOfLines={1}>
+                            {appointment.customerName}
+                          </Text>
+                          <Badge
+                            label={STATUS_LABEL[appointment.status] ?? appointment.status}
+                            {...statusColors(appointment.status)}
+                          />
+                        </View>
+                        <Text style={styles.lineMeta} numberOfLines={1}>
+                          {appointment.services.map((s) => s.name).join(', ')}
+                          {appointment.staffName ? ` · ${appointment.staffName}` : ''}
+                        </Text>
+                      </View>
+                      <View style={styles.amountCol}>
+                        <Text style={styles.lineAmount}>{formatMoney(appointment.totalAmount)}</Text>
+                        <Text style={[styles.linePay, { color: paid ? colors.mint : colors.amber }]}>
+                          {paid ? 'Paid' : 'Due'}
+                        </Text>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+              </Card>
+            )}
+
+            {/* Quick actions */}
+            <SectionTitle title="Quick actions" />
             <Card padded={false}>
-              {data!.upcomingToday.map((appointment, index) => (
+              {[
+                { icon: 'person-add', title: 'Add walk-in', hint: 'Seat someone without a booking', go: () => navigation.navigate('WalkIn') },
+                { icon: 'event-available', title: 'Today’s calendar', hint: 'See and manage every visit', go: () => navigation.navigate('Schedule') },
+                { icon: 'content-cut', title: 'Services', hint: 'Prices, durations and menu', go: () => navigation.navigate('Services') },
+                { icon: 'insights', title: 'Reports', hint: 'Revenue, trends and team numbers', go: () => navigation.navigate('Analytics') },
+                { icon: 'payments', title: 'Money', hint: 'Payments, dues and salon cash', go: () => navigation.navigate('Money') },
+              ].map((item, index) => (
                 <Pressable
-                  key={appointment.id}
-                  onPress={() => navigation.navigate('AppointmentDetail', { id: appointment.id })}
-                  style={[styles.rowItem, index > 0 && styles.rowBorder]}
+                  key={item.title}
+                  onPress={item.go}
+                  style={({ pressed }) => [styles.quickRow, index > 0 && styles.dividerTop, pressed && styles.rowPressed]}
                 >
-                  <View style={styles.timeBadge}>
-                    <Text style={styles.timeBadgeText}>{formatTime12(appointment.startTime)}</Text>
+                  <View style={styles.quickIcon}>
+                    <MaterialIcons name={item.icon} size={19} color={colors.brand700} />
                   </View>
                   <View style={{ flex: 1 }}>
-                    <Text style={styles.rowTitle}>{appointment.customerName ?? 'Customer'}</Text>
-                    <Text style={styles.rowMeta} numberOfLines={1}>
-                      {appointment.services.map((service) => service.name).join(', ')}
-                      {appointment.staffName ? ` · ${appointment.staffName}` : ''}
-                    </Text>
+                    <Text style={styles.quickTitle}>{item.title}</Text>
+                    <Text style={styles.quickHint}>{item.hint}</Text>
                   </View>
-                  <Badge label={STATUS_LABEL[appointment.status] ?? appointment.status} {...statusColors(appointment.status)} />
+                  <MaterialIcons name="chevron-right" size={20} color={colors.ink300} />
                 </Pressable>
               ))}
             </Card>
-          )}
-
-          <SectionTitle title="Referrals & reminders" />
-          <Card>
-            <Row label="Referral rewards paid" value={formatMoney(data?.referralStats.rewardExpense ?? 0)} />
-            <Row label="Qualified referrals" value={String(data?.referralStats.qualified ?? 0)} />
-            <Row
-              label="Reminders sent"
-              value={String(data?.reminderStats.byStatus.find((entry) => entry.status === 'sent')?.count ?? 0)}
-            />
-            <Row
-              label="Reminders pending"
-              value={String(data?.reminderStats.byStatus.find((entry) => entry.status === 'pending')?.count ?? 0)}
-            />
-            <Button
-              label="Open reminders"
-              variant="secondary"
-              size="sm"
-              style={{ marginTop: space(3) }}
-              onPress={() => navigation.navigate('Reminders')}
-            />
-          </Card>
-
-          <SectionTitle title="Top customers" action="See 20" onAction={() => navigation.navigate('Customers')} />
-          <Card>
-            {(data?.topCustomers.length ?? 0) === 0 ? (
-              <Empty icon="🏆" title="No spending yet" />
-            ) : (
-              data!.topCustomers.slice(0, 5).map((customer, index) => (
-                <Pressable
-                  key={customer.customerId}
-                  onPress={() => navigation.navigate('CustomerDetail', { id: customer.customerId })}
-                  style={[styles.rowItem, index > 0 && styles.rowBorder]}
-                >
-                  <Text style={styles.rank}>{index + 1}</Text>
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.rowTitle}>{customer.name}</Text>
-                    <Text style={styles.rowMeta}>
-                      {customer.visits} visits · avg {formatMoneyShort(customer.averageSpend)} · wallet{' '}
-                      {formatMoneyShort(customer.walletBalance)}
-                    </Text>
-                  </View>
-                  <Text style={styles.rowAmount}>{formatMoneyShort(customer.totalSpend)}</Text>
-                </Pressable>
-              ))
-            )}
-          </Card>
-
-          <Text style={styles.footnote}>
-            {isLocalMode()
-              ? 'Figures come from the visits and payments saved on this phone. No real money is charged, and no message is sent.'
-              : 'Figures are computed by the server from completed service records and verified payments — nothing is estimated on the phone.'}
-          </Text>
-        </View>
+          </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );
 }
 
-function describeIntegrations(flags: {
-  razorpayLive: boolean;
-  razorpayWebhook: boolean;
-  whatsapp: boolean;
-  push: boolean;
-  otpDelivery: boolean;
-}): string {
-  const on: string[] = [];
-  const off: string[] = [];
-  (flags.otpDelivery ? on : off).push('sign-in codes');
-  (flags.razorpayLive ? on : off).push('card/UPI payments');
-  (flags.whatsapp ? on : off).push('WhatsApp');
-  (flags.push ? on : off).push('push notifications');
-  (flags.razorpayWebhook ? on : off).push('payment webhooks');
-  return `${on.length ? `Connected: ${on.join(', ')}.` : ''}${on.length ? ' ' : ''}${
-    off.length ? `Not connected: ${off.join(', ')} — those messages and payments are not sent, and the app says so rather than pretending.` : ''
-  }`;
-}
-
 const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.canvas },
-  hero: {
-    marginHorizontal: space(3),
-    marginTop: space(2),
-    paddingHorizontal: space(5),
-    paddingTop: space(4),
-    paddingBottom: space(5),
-    borderRadius: radius.lg,
-    overflow: 'hidden',
-  },
-  heroTop: { flexDirection: 'row', alignItems: 'flex-start', gap: space(3) },
-  heroRole: { ...label('light'), fontSize: 8, letterSpacing: 1.9 },
-  heroName: {
-    color: colors.paper,
+  scroll: { padding: space(5), paddingBottom: space(10), gap: space(3) },
+  head: { flexDirection: 'row', alignItems: 'flex-start' },
+  greeting: { fontFamily: font.family.bodyMedium, fontSize: 13, color: colors.ink500 },
+  title: {
     fontFamily: font.family.display,
-    fontSize: 34,
-    lineHeight: 36,
-    letterSpacing: -0.8,
-    marginTop: space(1.5),
+    fontSize: 38,
+    lineHeight: 40,
+    letterSpacing: -1.1,
+    color: colors.ink900,
+    marginTop: 2,
   },
-  heroDate: { color: 'rgba(251,248,242,0.48)', fontSize: 8.5, letterSpacing: 1.1, textTransform: 'uppercase', marginTop: space(2) },
-  walkIn: {
+  sub: { fontFamily: font.family.body, fontSize: 13, color: colors.ink500, marginTop: 6, lineHeight: 18 },
+  actionsRow: { flexDirection: 'row', gap: space(2), marginTop: space(1) },
+  primaryPill: {
+    flex: 1,
+    height: 44,
+    borderRadius: radius.pill,
+    backgroundColor: colors.ink900,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 4,
-    backgroundColor: colors.paper,
+    justifyContent: 'center',
+    gap: 6,
+  },
+  primaryPillText: { fontFamily: font.family.bodyBold, fontSize: 14, color: colors.canvas },
+  outlinePill: {
+    height: 44,
+    paddingHorizontal: space(5),
     borderRadius: radius.pill,
-    paddingHorizontal: space(2.5),
-    paddingVertical: space(1.5),
+    backgroundColor: colors.paper,
+    borderWidth: 1,
+    borderColor: colors.line,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  walkInText: { color: colors.ink900, fontWeight: font.weight.bold, fontSize: 7.5, letterSpacing: 0.9, textTransform: 'uppercase' },
-  heroStats: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginTop: space(5),
-    paddingTop: space(4),
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: 'rgba(251,248,242,0.16)',
+  outlinePillText: { fontFamily: font.family.bodyBold, fontSize: 14, color: colors.ink900 },
+  pressed: { transform: [{ scale: 0.97 }], opacity: 0.92 },
+  dim: { opacity: 0.55 },
+
+  focus: {
+    backgroundColor: colors.ink900,
+    borderRadius: radius.xl,
+    padding: space(5),
+    marginTop: space(1),
   },
-  heroStatLabel: { ...label('light'), fontSize: 7.5, letterSpacing: 1.3 },
-  heroStatValue: {
-    color: colors.paper,
+  focusTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  focusKicker: {
+    fontFamily: font.family.bodyMedium,
+    fontSize: 12,
+    color: colors.brand200,
+  },
+  focusTime: {
     fontFamily: font.family.display,
-    fontSize: 27,
-    lineHeight: 30,
-    marginTop: 2,
-    letterSpacing: -0.4,
+    fontSize: 54,
+    lineHeight: 56,
+    letterSpacing: -1.6,
+    color: colors.canvas,
+    marginTop: space(3),
   },
-  body: { padding: space(4), gap: space(3) },
-  grid: { flexDirection: 'row', gap: space(3) },
-  splitRow: { marginTop: space(4), paddingTop: space(3), borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.ink100 },
-  rowItem: { flexDirection: 'row', alignItems: 'center', gap: space(3), padding: space(3.5) },
-  rowBorder: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.ink100 },
-  timeBadge: { backgroundColor: colors.canvas, borderRadius: 4, paddingHorizontal: space(2), paddingVertical: space(1) },
-  timeBadgeText: { color: colors.ink800, fontSize: 9, fontWeight: font.weight.bold, letterSpacing: 0.4 },
-  rowTitle: { fontSize: font.size.sm, fontWeight: font.weight.semibold, color: colors.ink900 },
-  rowMeta: { fontSize: font.size.xs, color: colors.ink500, marginTop: 2 },
-  rowAmount: { fontSize: font.size.sm, fontWeight: font.weight.bold, color: colors.ink900 },
-  rank: { width: 26, fontFamily: font.family.mono, fontSize: 9, color: colors.clay },
-  footnote: { fontSize: font.size.xs, color: colors.ink400, lineHeight: 18 },
+  focusUntil: { fontFamily: font.family.body, fontSize: 13, color: 'rgba(242,243,240,0.62)', marginTop: 2 },
+  focusName: {
+    fontFamily: font.family.bodyBold,
+    fontSize: 19,
+    color: colors.canvas,
+    marginTop: space(4),
+  },
+  focusServices: {
+    fontFamily: font.family.body,
+    fontSize: 13,
+    lineHeight: 19,
+    color: 'rgba(242,243,240,0.72)',
+    marginTop: 3,
+  },
+  focusFoot: { flexDirection: 'row', alignItems: 'baseline', gap: 8, marginTop: space(3) },
+  focusAmount: { fontFamily: font.family.display, fontSize: 20, color: colors.canvas, letterSpacing: -0.3 },
+  focusPay: { fontFamily: font.family.bodyMedium, fontSize: 12, color: 'rgba(242,243,240,0.62)' },
+  focusActions: { flexDirection: 'row', gap: space(2), marginTop: space(4) },
+  focusPrimary: {
+    height: 42,
+    paddingHorizontal: space(5),
+    borderRadius: radius.pill,
+    backgroundColor: colors.canvas,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  focusPrimaryText: { fontFamily: font.family.bodyBold, fontSize: 14, color: colors.ink900 },
+  focusGhost: {
+    height: 42,
+    paddingHorizontal: space(4),
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: 'rgba(242,243,240,0.24)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  focusGhostText: { fontFamily: font.family.bodyBold, fontSize: 14, color: colors.canvas },
+
+  dividerTop: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.lineSoft },
+  rowPressed: { backgroundColor: colors.ink50 },
+
+  attRow: { flexDirection: 'row', alignItems: 'center', gap: space(3), paddingHorizontal: space(4), paddingVertical: space(3.5) },
+  attTitle: { fontFamily: font.family.bodyMedium, fontSize: 14, color: colors.ink900, lineHeight: 19 },
+  attSub: { fontFamily: font.family.body, fontSize: 12, color: colors.ink500, marginTop: 2 },
+  smallPill: {
+    height: 34,
+    paddingHorizontal: space(4),
+    borderRadius: radius.pill,
+    backgroundColor: colors.ink900,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  smallPillText: { fontFamily: font.family.bodyBold, fontSize: 12, color: colors.canvas },
+
+  lineRow: { flexDirection: 'row', alignItems: 'center', gap: space(3), paddingHorizontal: space(4), paddingVertical: space(3.5) },
+  timeCol: { width: 68 },
+  timeMain: { fontFamily: font.family.display, fontSize: 15, letterSpacing: -0.2, color: colors.ink900 },
+  timeSub: { fontFamily: font.family.body, fontSize: 11, color: colors.ink500, marginTop: 2 },
+  lineHead: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  lineName: { fontFamily: font.family.bodyBold, fontSize: 14, color: colors.ink900, flexShrink: 1 },
+  lineMeta: { fontFamily: font.family.body, fontSize: 12, color: colors.ink500, marginTop: 2 },
+  amountCol: { alignItems: 'flex-end' },
+  lineAmount: { fontFamily: font.family.bodyBold, fontSize: 14, color: colors.ink900 },
+  linePay: { fontFamily: font.family.bodyMedium, fontSize: 11, marginTop: 2 },
+
+  quickRow: { flexDirection: 'row', alignItems: 'center', gap: space(3), paddingHorizontal: space(4), paddingVertical: space(3.5) },
+  quickIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: radius.pill,
+    backgroundColor: colors.brand50,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  quickTitle: { fontFamily: font.family.bodyBold, fontSize: 14, color: colors.ink900 },
+  quickHint: { fontFamily: font.family.body, fontSize: 12, color: colors.ink500, marginTop: 1 },
 });

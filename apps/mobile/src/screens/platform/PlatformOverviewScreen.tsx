@@ -117,7 +117,7 @@ export function PlatformOverviewScreen() {
 const styles = StyleSheet.create({
   heroStats: { flexDirection: 'row', gap: space(4), marginTop: space(4) },
   heroStat: { flex: 1 },
-  heroLabel: { color: colors.ink500, fontSize: font.size.xs, textTransform: 'uppercase', letterSpacing: 0.6 },
+  heroLabel: { color: colors.ink500, fontSize: font.size.xs, letterSpacing: 0.6 },
   heroValue: { color: colors.ink900, fontSize: font.size.xxl, fontWeight: font.weight.heavy, marginTop: 2 },
   body: { padding: space(4), gap: space(3) },
   grid: { flexDirection: 'row', gap: space(3) },

@@ -166,7 +166,7 @@ const styles = StyleSheet.create({
   title: { fontSize: font.size.xl, fontWeight: font.weight.bold, color: colors.ink900 },
   sub: { fontSize: font.size.xs, color: colors.ink500, marginTop: 2 },
   body: { padding: space(4), gap: space(3), paddingBottom: space(12) },
-  codeLabel: { fontSize: font.size.xs, color: colors.ink500, textTransform: 'uppercase', letterSpacing: 0.6 },
+  codeLabel: { fontSize: font.size.xs, color: colors.ink500, letterSpacing: 0.6 },
   codeRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space(3), marginTop: space(2) },
   code: { fontSize: font.size.xxl, fontWeight: font.weight.heavy, color: colors.brand700, letterSpacing: 2 },
   link: { fontSize: font.size.xs, color: colors.ink400, marginTop: space(2) },

@@ -19,7 +19,7 @@ export const SERVER_PRESETS: string[] = isDevBuild()
   ? ['http://192.168.1.34:4000', 'http://10.0.2.2:4000']
   : [];
 
-export const APP_VERSION = '2.3.1';
+export const APP_VERSION = '2.3.2';
 export const APP_NAME = 'SalonPro';
 
 /**

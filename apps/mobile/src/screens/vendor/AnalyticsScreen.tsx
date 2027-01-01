@@ -268,7 +268,7 @@ const styles = StyleSheet.create({
   hero: { paddingHorizontal: space(5), paddingTop: space(3), paddingBottom: space(6), borderBottomLeftRadius: 28, borderBottomRightRadius: 28 },
   heroTop: { flexDirection: 'row', alignItems: 'center', gap: space(2) },
   heroRange: { color: colors.brand100, fontSize: font.size.xs },
-  heroLabel: { color: colors.brand100, fontSize: font.size.xs, textTransform: 'uppercase', letterSpacing: 0.6, marginTop: space(4) },
+  heroLabel: { color: colors.brand100, fontSize: font.size.xs, letterSpacing: 0.6, marginTop: space(4) },
   heroValue: { color: colors.white, fontSize: font.size.hero, fontWeight: font.weight.heavy, letterSpacing: -1 },
   heroSub: { color: colors.brand200, fontSize: font.size.xs, marginTop: space(2) },
   body: { padding: space(4), gap: space(3) },

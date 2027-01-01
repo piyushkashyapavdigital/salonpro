@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, font, radius, shadow, space } from '../shared/theme';
+import { colors, font, radius, space } from '../shared/theme';
 import { GuideTour } from '../guide/GuideMode';
 
 export type GlobalTabItem = {
@@ -51,7 +51,7 @@ function TabButton({
       style={styles.item}
     >
       <View style={[styles.iconWrap, active && styles.iconWrapActive]}>
-        <MaterialIcons name={item.icon} size={22} color={active ? colors.brand500 : colors.ink400} />
+        <MaterialIcons name={item.icon} size={22} color={active ? colors.brand700 : colors.ink400} />
       </View>
       <Text style={[styles.label, active && styles.labelActive]} numberOfLines={1}>
         {item.label}
@@ -145,12 +145,11 @@ const styles = StyleSheet.create({
   bar: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.98)',
+    backgroundColor: colors.canvas,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.line,
     paddingTop: space(1.5),
     paddingHorizontal: space(1),
-    ...shadow.card,
   },
   item: {
     flex: 1,
@@ -161,18 +160,18 @@ const styles = StyleSheet.create({
     minHeight: 50,
   },
   iconWrap: {
-    width: 44,
+    width: 46,
     height: 28,
-    borderRadius: radius.md,
+    borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
   },
   iconWrapActive: { backgroundColor: colors.brand100 },
   label: {
-    fontSize: 11,
-    lineHeight: 14,
-    fontWeight: font.weight.medium,
-    color: colors.ink400,
+    fontFamily: font.family.bodyMedium,
+    fontSize: 10.5,
+    lineHeight: 13,
+    color: colors.ink500,
   },
-  labelActive: { color: colors.brand500, fontWeight: font.weight.semibold },
+  labelActive: { color: colors.ink900, fontFamily: font.family.bodyBold },
 });

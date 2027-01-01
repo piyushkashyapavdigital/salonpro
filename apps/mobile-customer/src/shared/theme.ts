@@ -4,94 +4,99 @@
  * Re-run: bash scripts/sync-mobile-shared.sh
  * ------------------------------------------------------------------ */
 /**
- * SalonPro mobile design system — iOS-clean.
- *
- * Built to feel at home on iPhone: the grouped-background canvas (#F2F2F7),
- * white rounded cards with a soft shadow, hairline separators, one clear blue
- * action colour (#007AFF) and large bold titles. Text is Roboto on Android and
- * the system font (SF Pro) on iPhone.
+ * SalonPro mobile design system — cool porcelain, graphite ink, one
+ * peacock-teal accent. Clash Display for headlines and times, Satoshi for
+ * everything else. Shape lock: actions and chips are pills, panels are 16,
+ * inputs are 10.
  *
  * Token names are kept stable so every screen follows the system from here.
  */
 import { Platform, type TextStyle, type ViewStyle } from 'react-native';
 
-export const colors = {
-  /* Brand ramp — iOS blue. */
-  brand50: '#F2F8FF',
-  brand100: '#E5F1FF',
-  brand200: '#CCE2FF',
-  brand300: '#99C5FF',
-  brand400: '#4DA2FF',
-  brand500: '#007AFF',
-  brand600: '#0066D6',
-  brand700: '#0055B3',
-  brand800: '#00448F',
-  brand900: '#00336B',
+const display = Platform.select({ ios: 'System', android: 'ClashDisplay-SemiBold', default: 'System' }) as string;
+const displayMedium = Platform.select({ ios: 'System', android: 'ClashDisplay-Medium', default: 'System' }) as string;
+const bodyRegular = Platform.select({ ios: 'System', android: 'Satoshi-Regular', default: 'System' }) as string;
+const bodyMedium = Platform.select({ ios: 'System', android: 'Satoshi-Medium', default: 'System' }) as string;
+const bodyBold = Platform.select({ ios: 'System', android: 'Satoshi-Bold', default: 'System' }) as string;
+const bodyBlack = Platform.select({ ios: 'System', android: 'Satoshi-Black', default: 'System' }) as string;
 
-  /* Neutral ramp — iOS greys. */
-  ink50: '#F9F9FB',
-  ink100: '#F2F2F7',
-  ink200: '#E5E5EA',
-  ink300: '#D1D1D6',
-  ink400: '#8E8E93',
-  ink500: '#636366',
-  ink600: '#48484A',
-  ink700: '#3A3A3C',
-  ink800: '#1C1C1E',
-  ink900: '#000000',
-  ink950: '#000000',
+export const colors = {
+  /* Brand ramp — peacock teal. */
+  brand50: '#F0F8F6',
+  brand100: '#DFF0EC',
+  brand200: '#BFE2DB',
+  brand300: '#8CCDC1',
+  brand400: '#4FA99B',
+  brand500: '#0C6E62',
+  brand600: '#0A5D53',
+  brand700: '#084C44',
+  brand800: '#063B35',
+  brand900: '#042A26',
+
+  /* Neutral ramp — cool graphite greys. */
+  ink50: '#F7F8F6',
+  ink100: '#E9ECE7',
+  ink200: '#DFE3DD',
+  ink300: '#C6CCC6',
+  ink400: '#8A938E',
+  ink500: '#5C6560',
+  ink600: '#4B5550',
+  ink700: '#3D4641',
+  ink800: '#1D2320',
+  ink900: '#141816',
+  ink950: '#0B0E0D',
 
   /* Semantic accents — soft background + readable foreground. */
-  mint: '#248A3D',
-  mintSoft: '#E6F7EA',
-  amber: '#B25E00',
-  amberSoft: '#FFF3E0',
-  sky: '#007AFF',
-  skySoft: '#E5F1FF',
-  lilac: '#8944AB',
-  lilacSoft: '#F5EAFB',
-  rose: '#D70015',
-  roseSoft: '#FFE9E8',
-  coral: '#C2410C',
-  coralSoft: '#FFEDD5',
+  mint: '#2F6F52',
+  mintSoft: '#E6F1EA',
+  amber: '#91560F',
+  amberSoft: '#F8EEDD',
+  sky: '#2B5885',
+  skySoft: '#E5EEF7',
+  lilac: '#0C6E62',
+  lilacSoft: '#DFF0EC',
+  rose: '#B42318',
+  roseSoft: '#FAE9E6',
+  coral: '#91560F',
+  coralSoft: '#F8EEDD',
   lemon: '#8A6D00',
-  lemonSoft: '#FFF8DB',
-  grape: '#5856D6',
+  lemonSoft: '#F8F1DC',
+  grape: '#0A5D53',
 
   /* Surfaces and lines. */
   white: '#FFFFFF',
   paper: '#FFFFFF',
-  line: '#E5E5EA',
-  lineSoft: '#F2F2F7',
-  clay: '#C2410C',
-  claySoft: '#FFEDD5',
-  brass: '#A16207',
-  brassSoft: '#FEF9C3',
-  olive: '#248A3D',
-  oliveSoft: '#E6F7EA',
-  canvas: '#F2F2F7',
+  line: '#DFE3DD',
+  lineSoft: '#ECEFEA',
+  clay: '#91560F',
+  claySoft: '#F8EEDD',
+  brass: '#8A6D00',
+  brassSoft: '#F8F1DC',
+  olive: '#2F6F52',
+  oliveSoft: '#E6F1EA',
+  canvas: '#F2F3F0',
 } as const;
 
-/** Kept for screens that still draw a legacy gradient; the system is flat. */
+/** Only the dark header gradient remains; the rest of the app is flat. */
 export const gradients = {
-  header: ['#0A84FF', '#0055D4'] as const,
-  primary: ['#0A84FF', '#0055D4'] as const,
-  mint: ['#34C759', '#248A3D'] as const,
-  gold: ['#FF9500', '#B25E00'] as const,
-  lilac: ['#AF52DE', '#8944AB'] as const,
-  coral: ['#FF9500', '#C2410C'] as const,
-  night: ['#1C1C1E', '#000000'] as const,
+  header: ['#141816', '#101413'] as const,
+  primary: ['#0C6E62', '#07493F'] as const,
+  mint: ['#2F6F52', '#23553F'] as const,
+  gold: ['#91560F', '#6E400B'] as const,
+  lilac: ['#0C6E62', '#07493F'] as const,
+  coral: ['#141816', '#101413'] as const,
+  night: ['#141816', '#0B0E0D'] as const,
 };
 
-/** Data-visualisation accents. */
-export const accents = [colors.brand500, colors.mint, colors.amber, colors.lilac, colors.rose, colors.grape] as const;
+/** Data-visualisation accents — one family, no rainbow. */
+export const accents = [colors.brand500, colors.mint, colors.amber, colors.sky, colors.ink700] as const;
 
 /** 4pt spacing grid. */
 export const space = (steps: number) => steps * 4;
 
 export const radius = {
   sm: 8,
-  md: 12,
+  md: 10,
   lg: 16,
   xl: 20,
   pill: 999,
@@ -101,68 +106,70 @@ export const font = {
   size: { xs: 11, sm: 13, md: 15, lg: 17, xl: 20, xxl: 28, hero: 34 },
   weight: { regular: '400', medium: '500', semibold: '600', bold: '700', heavy: '800' },
   family: {
-    /** Roboto on Android, SF Pro (system) on iPhone. */
-    display: Platform.select({
-      ios: 'System',
-      android: 'Roboto',
-      default: 'System',
-    }) as string,
+    /** Clash Display for headings, times and big numbers. */
+    display,
+    displayMedium,
+    /** Satoshi for UI and body text. */
+    body: bodyRegular,
+    bodyMedium,
+    bodyBold,
+    bodyBlack,
     mono: Platform.select({ ios: 'Menlo', android: 'monospace', default: 'monospace' }) as string,
   },
 } as const;
 
-/** Soft, iOS-like elevation: cards lift gently from the grouped background. */
+/** Flat by default: panels use a hairline border, not a drop shadow. */
 export const shadow: Record<'card' | 'raised' | 'none', ViewStyle> = {
   card: Platform.select({
     ios: {
-      shadowColor: '#000000',
-      shadowOpacity: 0.06,
-      shadowRadius: 10,
-      shadowOffset: { width: 0, height: 2 },
+      shadowColor: '#141816',
+      shadowOpacity: 0.04,
+      shadowRadius: 6,
+      shadowOffset: { width: 0, height: 1 },
     },
-    android: { elevation: 1 },
+    android: { elevation: 0 },
     default: {},
   }) as ViewStyle,
   raised: Platform.select({
     ios: {
-      shadowColor: '#000000',
+      shadowColor: '#141816',
       shadowOpacity: 0.16,
       shadowRadius: 24,
       shadowOffset: { width: 0, height: 10 },
     },
-    android: { elevation: 8 },
+    android: { elevation: 10 },
     default: {},
   }) as ViewStyle,
   none: {},
 };
 
 export const heading = (level: 'hero' | 'xxl' | 'xl' | 'lg' = 'lg'): TextStyle => ({
-  fontFamily: font.family.display,
+  fontFamily: display,
   fontSize: font.size[level],
-  fontWeight: font.weight.bold,
+  fontWeight: font.weight.semibold,
   color: colors.ink900,
-  letterSpacing: level === 'hero' ? -0.6 : -0.3,
-  lineHeight: Math.round(font.size[level] * 1.2),
+  letterSpacing: level === 'hero' ? -1.1 : level === 'xxl' ? -0.8 : -0.4,
+  lineHeight: Math.round(font.size[level] * 1.08),
 });
 
 /** Small caption used above groups and beside values. */
 export const label = (tone: 'muted' | 'ink' | 'light' = 'muted'): TextStyle => ({
-  fontFamily: font.family.display,
-  fontSize: 11,
+  fontFamily: bodyMedium,
+  fontSize: 12,
   fontWeight: font.weight.medium,
-  letterSpacing: 0.2,
-  color: tone === 'ink' ? colors.ink800 : tone === 'light' ? 'rgba(255,255,255,0.64)' : colors.ink500,
+  letterSpacing: 0.1,
+  color: tone === 'ink' ? colors.ink800 : tone === 'light' ? 'rgba(242,243,240,0.68)' : colors.ink500,
 });
 
 export const motion = {
-  fast: 110,
+  fast: 120,
   base: 180,
   slow: 260,
   spring: { damping: 20, stiffness: 240, mass: 0.7 },
 } as const;
 
 export const body = (tone: 'strong' | 'base' | 'muted' = 'base'): TextStyle => ({
-  fontFamily: font.family.display,
+  fontFamily: bodyRegular,
   fontSize: font.size.md,
   lineHeight: 22,
   color: tone === 'strong' ? colors.ink900 : tone === 'muted' ? colors.ink500 : colors.ink700,
@@ -178,6 +185,7 @@ export function statusColors(status: string): { bg: string; fg: string } {
     case 'active':
       return { bg: colors.mintSoft, fg: colors.mint };
     case 'confirmed':
+      return { bg: colors.brand100, fg: colors.brand700 };
     case 'checked_in':
     case 'in_progress':
       return { bg: colors.skySoft, fg: colors.sky };

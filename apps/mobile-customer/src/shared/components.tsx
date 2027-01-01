@@ -28,6 +28,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
+import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { colors, font, gradients, label as labelStyle, motion, radius, shadow, space } from './theme';
 
@@ -110,8 +111,8 @@ export function BrandMark({ size = 52 }: { size?: number }) {
       style={{
         width: size,
         height: size,
-        borderRadius: size * 0.28,
-        backgroundColor: colors.brand500,
+        borderRadius: size * 0.5,
+        backgroundColor: colors.ink900,
         alignItems: 'center',
         justifyContent: 'center',
       }}
@@ -121,8 +122,8 @@ export function BrandMark({ size = 52 }: { size?: number }) {
           fontFamily: font.family.display,
           fontSize: size * 0.52,
           lineHeight: size * 0.62,
-          fontWeight: font.weight.bold,
-          color: colors.white,
+          fontWeight: font.weight.semibold,
+          color: colors.brand200,
         }}
       >
         S
@@ -260,7 +261,7 @@ export function Button({
       android_ripple={{ color: lightText ? 'rgba(255,255,255,0.16)' : 'rgba(0,0,0,0.06)' }}
       accessibilityRole="button"
       accessibilityState={{ disabled: inactive }}
-      style={[style, inactive && styles.disabled]}
+      style={({ pressed }) => [style, inactive && styles.disabled, pressed && !inactive && styles.pressed]}
     >
       <View style={[styles.button, { height }, tone[variant]]}>
         {loading ? <ActivityIndicator size="small" color={textColor} /> : null}
@@ -374,6 +375,20 @@ export function Badge({ label, bg, fg }: { label: string; bg: string; fg: string
   );
 }
 
+const EMPTY_ICONS: Record<string, string> = {
+  '📅': 'event',
+  '🏪': 'storefront',
+  '✂️': 'content-cut',
+  '✂': 'content-cut',
+  '💳': 'payments',
+  '👤': 'person',
+  '🔔': 'notifications-none',
+  '⭐': 'star',
+  '🎁': 'card-giftcard',
+  '📊': 'insights',
+  '🪑': 'event-seat',
+};
+
 export function Empty({
   icon,
   title,
@@ -387,9 +402,16 @@ export function Empty({
   action?: string;
   onAction?: () => void;
 }) {
+  const mapped = icon ? EMPTY_ICONS[icon] : undefined;
   return (
     <View style={styles.empty}>
-      {icon ? <Text style={styles.emptyIcon}>{icon}</Text> : null}
+      {mapped ? (
+        <View style={styles.emptyIconWrap}>
+          <MaterialIcons name={mapped} size={20} color={colors.brand500} />
+        </View>
+      ) : icon ? (
+        <Text style={styles.emptyIcon}>{icon}</Text>
+      ) : null}
       <Text style={styles.emptyTitle}>{title}</Text>
       {message ? <Text style={styles.emptyMessage}>{message}</Text> : null}
       {action ? <Button label={action} onPress={onAction} size="sm" style={{ marginTop: space(2) }} /> : null}
@@ -590,36 +612,40 @@ const styles = StyleSheet.create({
   headerTitle: {
     fontFamily: font.family.display,
     color: colors.ink900,
-    fontSize: font.size.xxl,
-    fontWeight: font.weight.bold,
-    letterSpacing: -0.6,
-    lineHeight: Math.round(font.size.xxl * 1.18),
+    fontSize: 36,
+    fontWeight: font.weight.semibold,
+    letterSpacing: -1.0,
+    lineHeight: 38,
   },
   headerSubtitle: {
     color: colors.ink500,
-    fontSize: font.size.sm,
-    marginTop: 2,
-    lineHeight: 18,
+    fontFamily: font.family.body,
+    fontSize: 14,
+    marginTop: 6,
+    lineHeight: 20,
   },
 
   card: {
     backgroundColor: colors.paper,
     borderRadius: radius.lg,
+    borderWidth: 1,
+    borderColor: colors.line,
     ...shadow.card,
   },
   cardPad: { padding: space(4) },
   divider: { height: StyleSheet.hairlineWidth, backgroundColor: colors.line },
 
   row: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: space(3) },
-  rowLabel: { color: colors.ink500, fontSize: font.size.sm, flexShrink: 0 },
+  rowLabel: { color: colors.ink500, fontSize: font.size.sm, flexShrink: 0, fontFamily: font.family.body },
   rowValue: {
     color: colors.ink900,
     fontSize: font.size.sm,
     fontWeight: font.weight.medium,
+    fontFamily: font.family.bodyMedium,
     textAlign: 'right',
     flexShrink: 1,
   },
-  rowValueStrong: { fontSize: font.size.md, fontWeight: font.weight.semibold },
+  rowValueStrong: { fontSize: font.size.md, fontFamily: font.family.bodyBold },
 
   sectionTitle: {
     flexDirection: 'row',
@@ -628,14 +654,16 @@ const styles = StyleSheet.create({
     marginTop: space(2),
   },
   sectionTitleText: {
-    fontSize: font.size.lg,
+    fontFamily: font.family.display,
+    fontSize: 22,
     fontWeight: font.weight.semibold,
-    letterSpacing: -0.2,
+    letterSpacing: -0.5,
+    lineHeight: 26,
     color: colors.ink900,
   },
   sectionAction: {
-    fontSize: font.size.md,
-    fontWeight: font.weight.medium,
+    fontFamily: font.family.bodyMedium,
+    fontSize: font.size.sm,
     color: colors.brand500,
   },
 
@@ -647,32 +675,34 @@ const styles = StyleSheet.create({
   marqueeText: { ...labelStyle('muted'), fontSize: 11 },
 
   button: {
-    borderRadius: radius.md,
+    borderRadius: radius.pill,
     alignItems: 'center',
     justifyContent: 'center',
     flexDirection: 'row',
     gap: space(2),
-    paddingHorizontal: space(4),
+    paddingHorizontal: space(5),
     borderWidth: 1,
   },
-  buttonLabel: { fontWeight: font.weight.semibold, letterSpacing: 0.1 },
+  buttonLabel: { fontFamily: font.family.bodyBold, letterSpacing: 0 },
+  pressed: { transform: [{ scale: 0.97 }], opacity: 0.94 },
 
   field: { gap: space(1.5) },
-  fieldLabel: { fontSize: font.size.sm, fontWeight: font.weight.medium, color: colors.ink800 },
+  fieldLabel: { fontFamily: font.family.bodyMedium, fontSize: 12, color: colors.ink700 },
   input: {
     backgroundColor: colors.white,
     borderWidth: 1,
     borderColor: colors.line,
     borderRadius: radius.md,
-    paddingHorizontal: space(3),
-    paddingVertical: space(2.5),
+    paddingHorizontal: space(3.5),
+    paddingVertical: space(3),
+    fontFamily: font.family.body,
     fontSize: font.size.md,
     color: colors.ink900,
   },
   inputFocused: { borderColor: colors.brand500, borderWidth: 1.5 },
   inputError: { borderColor: colors.rose },
-  fieldHint: { fontSize: font.size.xs, color: colors.ink500, lineHeight: 16 },
-  fieldError: { fontSize: font.size.xs, color: colors.rose, lineHeight: 16 },
+  fieldHint: { fontSize: font.size.xs, color: colors.ink500, lineHeight: 16, fontFamily: font.family.body },
+  fieldError: { fontSize: font.size.xs, color: colors.rose, lineHeight: 16, fontFamily: font.family.body },
 
   chip: {
     paddingHorizontal: space(3),
@@ -684,9 +714,9 @@ const styles = StyleSheet.create({
     minHeight: 34,
     justifyContent: 'center',
   },
-  chipActive: { backgroundColor: colors.brand500, borderColor: colors.brand500 },
-  chipText: { fontSize: font.size.sm, color: colors.ink700, fontWeight: font.weight.medium },
-  chipTextActive: { color: colors.white },
+  chipActive: { backgroundColor: colors.ink900, borderColor: colors.ink900 },
+  chipText: { fontFamily: font.family.bodyMedium, fontSize: 12, color: colors.ink700 },
+  chipTextActive: { color: colors.canvas },
 
   banner: {
     borderRadius: radius.md,
@@ -699,21 +729,32 @@ const styles = StyleSheet.create({
   bannerText: { fontSize: font.size.sm, lineHeight: 19 },
   bannerAction: { fontSize: font.size.sm, fontWeight: font.weight.semibold, textDecorationLine: 'underline' },
 
-  badge: { borderRadius: radius.sm, paddingHorizontal: space(2), paddingVertical: 2 },
-  badgeText: { fontSize: 11, fontWeight: font.weight.semibold },
+  badge: { borderRadius: radius.pill, paddingHorizontal: space(2.5), paddingVertical: 3 },
+  badgeText: { fontSize: 11, fontFamily: font.family.bodyBold },
 
   empty: { alignItems: 'center', paddingVertical: space(6), paddingHorizontal: space(4), gap: space(1.5) },
   emptyIcon: { fontSize: 28 },
+  emptyIconWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: colors.brand50,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: space(1),
+  },
   emptyTitle: {
-    fontSize: font.size.lg,
+    fontFamily: font.family.display,
+    fontSize: 20,
     fontWeight: font.weight.semibold,
+    letterSpacing: -0.4,
     color: colors.ink900,
     textAlign: 'center',
   },
-  emptyMessage: { fontSize: font.size.sm, color: colors.ink500, textAlign: 'center', lineHeight: 19 },
+  emptyMessage: { fontFamily: font.family.body, fontSize: font.size.sm, color: colors.ink500, textAlign: 'center', lineHeight: 19 },
 
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: space(2), paddingVertical: space(10) },
-  loadingLabel: { fontSize: font.size.sm, color: colors.ink500 },
+  loadingLabel: { fontFamily: font.family.body, fontSize: font.size.sm, color: colors.ink500 },
 
   sheetBackdrop: {
     flex: 1,
@@ -732,19 +773,20 @@ const styles = StyleSheet.create({
     ...shadow.raised,
   },
   sheetTitle: {
-    fontSize: font.size.xl,
+    fontFamily: font.family.display,
+    fontSize: 22,
     fontWeight: font.weight.semibold,
     color: colors.ink900,
-    letterSpacing: -0.2,
+    letterSpacing: -0.4,
   },
-  sheetMessage: { fontSize: font.size.sm, color: colors.ink600, lineHeight: 20 },
+  sheetMessage: { fontFamily: font.family.body, fontSize: font.size.sm, color: colors.ink600, lineHeight: 20 },
   sheetMessageError: { color: colors.rose },
   sheetActions: { flexDirection: 'row', gap: space(2), marginTop: space(2) },
 
-  statTile: { flex: 1, gap: 2 },
-  statLabel: { fontSize: 11, fontWeight: font.weight.medium, color: colors.ink500 },
-  statValue: { fontSize: font.size.xl, fontWeight: font.weight.semibold, letterSpacing: -0.3 },
-  statSub: { fontSize: 11, color: colors.ink400 },
+  statTile: { flex: 1, gap: 4 },
+  statLabel: { fontFamily: font.family.bodyMedium, fontSize: 12, color: colors.ink500 },
+  statValue: { fontFamily: font.family.display, fontSize: 30, fontWeight: font.weight.semibold, letterSpacing: -0.6, lineHeight: 32 },
+  statSub: { fontFamily: font.family.body, fontSize: 11, color: colors.ink400 },
 
   barValue: { fontSize: 10, color: colors.ink500, marginBottom: 2 },
   barLabel: { fontSize: 10, color: colors.ink400, textAlign: 'center' },
