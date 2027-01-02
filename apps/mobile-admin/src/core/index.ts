@@ -311,6 +311,10 @@ export interface Salon {
   ownerId: string;
   settings: SalonSettings;
   createdAt: string;
+  /** Short code customers use (or scan as a QR link) to join this salon. */
+  joinCode?: string | null;
+  /** True when the salon has set a login PIN for its staff and clients. */
+  loginPinSet?: boolean;
 }
 
 export interface SalonSettings {
@@ -578,7 +582,7 @@ export interface PaymentOrder {
   currency: string;
   purpose: 'wallet_recharge' | 'appointment';
   status: PaymentOrderStatus;
-  mode: 'live' | 'test' | 'simulated';
+  mode: 'live' | 'test' | 'simulated' | 'counter';
   referenceId: string | null;
   receipt: string | null;
   verifiedAt: string | null;

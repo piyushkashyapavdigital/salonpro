@@ -154,3 +154,13 @@ export function dayFrom(n: number): string {
   d.setDate(d.getDate() + n);
   return d.toISOString().slice(0, 10);
 }
+
+/** Salon-local (Asia/Kolkata) today as YYYY-MM-DD; matches the server's future-visit guard. */
+export function salonToday(): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date());
+}
+
+/** Move an appointment to today so the test can complete it; future visits cannot be completed. */
+export async function moveToToday(h: Harness, appointmentId: string) {
+  await h.db.run('UPDATE appointments SET date = ? WHERE id = ?', salonToday(), appointmentId);
+}

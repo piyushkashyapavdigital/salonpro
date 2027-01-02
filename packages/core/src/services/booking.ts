@@ -91,6 +91,12 @@ export async function validateCoupon(salonId: string, code: string, amount: numb
   const found = await findCoupon(salonId, code);
   if (!found) throw notFound('That coupon code is not valid.');
   const { coupon } = found;
+  if (coupon.type === 'percent' && (coupon.value <= 0 || coupon.value > 100)) {
+    throw badRequest('That coupon code is not valid.');
+  }
+  if (coupon.type === 'flat' && coupon.value <= 0) {
+    throw badRequest('That coupon code is not valid.');
+  }
   const now = new Date().toISOString();
   if (coupon.startAt > now) throw badRequest('This coupon is not active yet.');
   if (coupon.endAt < now) throw badRequest('This coupon has expired.');
@@ -418,6 +424,13 @@ export function changeStatus(args: StatusChangeArgs): Promise<Appointment> {
     const now = new Date().toISOString();
 
     if (args.status === 'completed') {
+      /* A future visit has not happened yet, so it cannot be completed and
+       * counted as collected cash. Use the salon's own calendar day. */
+      const tz = (await one<{ timezone: string }>('SELECT timezone FROM salons WHERE id = ?', appt.salonId))?.timezone || 'UTC';
+      const today = new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date());
+      if (appt.date > today) {
+        throw badRequest('A visit dated in the future cannot be completed yet.');
+      }
       const services = parseJson<AppointmentService[]>(appt.servicesJson, []);
       const method: PaymentMethod = args.paymentMethod ?? appt.paymentMethod ?? 'pay_at_salon';
 

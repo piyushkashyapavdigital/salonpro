@@ -4,7 +4,7 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { ACCOUNTS, dayFrom, getHarness, type Harness } from './harness';
+import { ACCOUNTS, dayFrom, getHarness, moveToToday, type Harness } from './harness';
 
 /*
  * Regression coverage for the security review findings.
@@ -602,6 +602,7 @@ test('completion derives paid amounts from ledger and verified orders, never sta
   const created = await h.post<any>('/customer/bookings', booking.body, c2);
   assert.equal(created.status, 201, JSON.stringify(created.data));
   const appointmentId = created.data.appointment.id as string;
+  await moveToToday(h, appointmentId);
 
   for (const status of ['confirmed', 'checked_in', 'in_progress']) {
     const res = await h.post(`/admin/appointments/${appointmentId}/status`, { status }, owner);
@@ -645,6 +646,7 @@ test('completion derives paid amounts from ledger and verified orders, never sta
   const secondBooking = await h.post<any>('/customer/bookings', second.body, c2);
   assert.equal(secondBooking.status, 201, JSON.stringify(secondBooking.data));
   const secondId = secondBooking.data.appointment.id as string;
+  await moveToToday(h, secondId);
   const order = await h.post<any>(
     '/payments/orders',
     { purpose: 'appointment', appointmentId: secondId, idempotencyKey: 'appt-order-key-1' },

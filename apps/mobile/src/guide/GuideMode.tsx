@@ -264,13 +264,13 @@ const GUIDE_STEPS: Record<string, GuideStep[]> = {
     { icon: 'account-balance-wallet', title: 'Wallet card', body: 'Shows your wallet balance: purchased money plus bonus. Tap the card to open your wallet and top up.' },
     { icon: 'event-available', title: 'Your next visit', body: 'Your next booking with date, time and services. Tap it to open the visit, move it or cancel it.' },
     { icon: 'bolt', title: 'Shortcuts', body: 'Book a new visit, open offers, invite a friend, or open your visit history.' },
-    { icon: 'grid-view', title: 'Bottom bar', body: 'Home, Book, Visits, Wallet and Profile. Tap any tab to switch. Selected tab turns blue.' },
+    { icon: 'grid-view', title: 'Bottom bar', body: 'Home, Book, Visits, Wallet and Profile. Tap any tab to switch. The selected tab is highlighted.' },
   ],
   'client:Book': [
     { icon: 'checklist', title: 'Pick services', body: 'Tap one or more services. Each shows, price, duration and a tick when selected.' },
     { icon: 'event', title: 'Pick day and time', body: 'Choose a day, then a free time slot. Each slot shows the stylist who is free.' },
     { icon: 'payments', title: 'Payment', body: 'Choose Pay at the salon or Use wallet balance. Add notes if you need to.' },
-    { icon: 'check-circle', title: 'Confirm booking', body: 'Tap the main blue button at the bottom to book. The visit then appears in Visits.' },
+    { icon: 'check-circle', title: 'Confirm booking', body: 'Tap the main button at the bottom to book. The visit then appears in Visits.' },
   ],
   'client:Visits': [
     { icon: 'view-list', title: 'Upcoming and History', body: 'Switch between Upcoming and History with the two chips at the top.' },
@@ -278,7 +278,7 @@ const GUIDE_STEPS: Record<string, GuideStep[]> = {
     { icon: 'add-circle', title: 'Book again', body: 'When a list is empty, tap Book now to create a new visit.' },
   ],
   'client:Wallet': [
-    { icon: 'account-balance-wallet', title: 'Balance', body: 'The blue card shows total balance, purchased value and bonus. Tap the (i) icon to read how the wallet works.' },
+    { icon: 'account-balance-wallet', title: 'Balance', body: 'The dark card shows total balance, purchased value and bonus. Tap the (i) icon to read how the wallet works.' },
     { icon: 'card-giftcard', title: 'Top-up offers', body: 'Each offer shows what you pay and the bonus you get. Tap Add to recharge instantly.' },
     { icon: 'add-card', title: 'Custom amount', body: 'Enter any amount from ₹100 and tap the button to add it to your wallet.' },
     { icon: 'receipt-long', title: 'Transactions', body: 'Below you see every recharge, spend and refund with its date.' },
@@ -287,7 +287,7 @@ const GUIDE_STEPS: Record<string, GuideStep[]> = {
     { icon: 'person', title: 'Your details', body: 'Name, phone and member-since date. Tap the pencil to edit your name and email.' },
     { icon: 'insights', title: 'Salon record', body: 'Visits, lifetime spend, average visit and last visit — kept by your salon.' },
     { icon: 'toggle-on', title: 'Message switches', body: 'Turn WhatsApp messages, app notifications and offers on or off.' },
-    { icon: 'tour', title: 'Guide mode', body: 'Turn Guide mode on to see a tour like this on every screen. Turn it off to hide it. Below are your shortcuts, server address and sign out.' },
+    { icon: 'tour', title: 'Guide mode', body: 'Turn Guide mode on to see a tour like this on every screen. Turn it off to hide it. Below are your shortcuts, updates and sign out.' },
   ],
   'client:VisitDetail': [
     { icon: 'event-note', title: 'Visit details', body: 'Date, time, branch, stylist, services and payment summary for this visit.' },
@@ -310,8 +310,6 @@ const GUIDE_STEPS: Record<string, GuideStep[]> = {
     { icon: 'person', title: 'Edit profile', body: 'Change your name, email and birthday, then tap Save.' },
   ],
   'client:ServerSettings': [
-    { icon: 'dns', title: 'Server address (optional)', body: 'The app works offline by default. Enter a server address to use a salon server instead.' },
-    { icon: 'offline-bolt', title: 'Offline mode', body: 'Tap Use offline mode to go back to data stored on this phone.' },
   ],
 
   /* ---------------- Vendor ---------------- */
@@ -340,7 +338,7 @@ const GUIDE_STEPS: Record<string, GuideStep[]> = {
     { icon: 'person', title: 'Your salon', body: 'Your name, role and salon name at the top.' },
     { icon: 'apps', title: 'Run the salon', body: 'Reports, reviews, schedule, walk-in, customers and money — each row opens that screen.' },
     { icon: 'storefront', title: 'The salon', body: 'Services, staff, offers, reminders and settings.' },
-    { icon: 'tour', title: 'Guide mode & device', body: 'Turn Guide mode on to see a tour on every screen. Below are the server address, updates and sign out.' },
+    { icon: 'tour', title: 'Guide mode & device', body: 'Turn Guide mode on to see a tour on every screen. Below are updates and sign out.' },
   ],
   'vendor:AppointmentDetail': [
     { icon: 'event-note', title: 'Appointment', body: 'Customer, services, staff, time and payment for this booking.' },
@@ -355,7 +353,7 @@ const GUIDE_STEPS: Record<string, GuideStep[]> = {
     { icon: 'person-add', title: 'Customer', body: 'Search an existing customer or enter name and phone for a new one.' },
     { icon: 'checklist', title: 'Services', body: 'Pick one or more services for this visit.' },
     { icon: 'schedule', title: 'Date and time', body: 'Pick the day and a free time slot.' },
-    { icon: 'check-circle', title: 'Save', body: 'Tap the blue button to create the booking and open its details.' },
+    { icon: 'check-circle', title: 'Save', body: 'Tap the main button to create the booking and open its details.' },
   ],
   'vendor:Analytics': [
     { icon: 'date-range', title: 'Time window', body: 'Choose 7, 30, 90 days or this month.' },
@@ -394,8 +392,6 @@ const GUIDE_STEPS: Record<string, GuideStep[]> = {
     { icon: 'tour', title: 'Guide mode', body: 'Turn Guide mode on in More (or Profile) to see a tour on every screen.' },
   ],
   'vendor:ServerSettings': [
-    { icon: 'dns', title: 'Server address (optional)', body: 'The app works offline by default. Enter a server address to use a salon server instead.' },
-    { icon: 'offline-bolt', title: 'Offline mode', body: 'Tap Use offline mode to go back to data stored on this phone.' },
   ],
   'vendor:AddSalon': [
     { icon: 'storefront', title: 'Add a salon', body: 'Enter the salon name, address and contact.' },
@@ -422,7 +418,7 @@ const GUIDE_STEPS: Record<string, GuideStep[]> = {
   'platform:CreateSalon': [
     { icon: 'storefront', title: 'Salon details', body: 'Name, address, contact and plan.' },
     { icon: 'person', title: 'Owner login', body: 'Owner name and 10 digit mobile number. The owner signs in as Salon with this number.' },
-    { icon: 'check-circle', title: 'Create', body: 'Tap the blue button to create the salon.' },
+    { icon: 'check-circle', title: 'Create', body: 'Tap the main button to create the salon.' },
   ],
   'platform:Vendors': [
     { icon: 'search', title: 'Search', body: 'Find a salon owner by name, phone or salon.' },
@@ -431,11 +427,9 @@ const GUIDE_STEPS: Record<string, GuideStep[]> = {
   'platform:Account': [
     { icon: 'person', title: 'Your account', body: 'Your name, phone, role and workspace.' },
     { icon: 'tour', title: 'Guide mode', body: 'Turn Guide mode on to see a tour on every screen.' },
-    { icon: 'dns', title: 'Device', body: 'Server address (optional), app version and sign out.' },
+    { icon: 'dns', title: 'Device', body: 'Updates, app version and sign out.' },
   ],
   'platform:ServerSettings': [
-    { icon: 'dns', title: 'Server address (optional)', body: 'The app works offline by default. Enter a server address to use a salon server instead.' },
-    { icon: 'offline-bolt', title: 'Offline mode', body: 'Tap Use offline mode to go back to data stored on this phone.' },
   ],
 };
 

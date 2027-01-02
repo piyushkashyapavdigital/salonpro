@@ -388,6 +388,8 @@ CREATE TABLE IF NOT EXISTS salons (
   status TEXT NOT NULL DEFAULT 'active',
   plan TEXT NOT NULL DEFAULT 'trial',
   trialEndsAt TEXT,
+  joinCode TEXT,
+  loginPinHash TEXT,
   createdAt TEXT NOT NULL,
   updatedAt TEXT
 );
@@ -395,6 +397,9 @@ ALTER TABLE salons ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active
 ALTER TABLE salons ADD COLUMN IF NOT EXISTS plan TEXT NOT NULL DEFAULT 'trial';
 ALTER TABLE salons ADD COLUMN IF NOT EXISTS trialEndsAt TEXT;
 ALTER TABLE salons ADD COLUMN IF NOT EXISTS updatedAt TEXT;
+ALTER TABLE salons ADD COLUMN IF NOT EXISTS joinCode TEXT;
+ALTER TABLE salons ADD COLUMN IF NOT EXISTS loginPinHash TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_salons_join_code ON salons(joinCode) WHERE joinCode IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_salons_status ON salons(status);
 
 CREATE TABLE IF NOT EXISTS branches (
@@ -849,7 +854,7 @@ CREATE TABLE IF NOT EXISTS app_meta (
  * Bump when `SCHEMA` changes. `ensureSchema()` compares it with what the
  * database reports and only then runs the migrations.
  */
-export const SCHEMA_VERSION = '8';
+export const SCHEMA_VERSION = '9';
 
 /**
  * Create the schema if this database has never seen it.

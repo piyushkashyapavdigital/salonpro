@@ -9,7 +9,6 @@ import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../../shared/auth';
-import { getApiBase, isLocalMode } from '../../shared/api';
 import { customer } from '../../shared/endpoints';
 import { useAsync } from '../../shared/hooks';
 import { AppSheet, Avatar, Banner, Button, Card, Loading, Row, SectionTitle, type SheetRequest } from '../../shared/components';
@@ -29,7 +28,7 @@ export function ProfileScreen() {
   const confirmSignOut = () =>
     setSheet({
       title: 'Sign out?',
-      message: 'You will need your mobile number to sign back in.',
+      message: 'You will need your mobile number and the salon PIN to sign back in.',
       confirmLabel: 'Sign out',
       destructive: true,
       onConfirm: () => void signOut(),
@@ -131,12 +130,6 @@ export function ProfileScreen() {
               <MenuRow icon="card-giftcard" label="Refer a friend" onPress={() => navigation.navigate('Referral')} />
               <MenuRow icon="notifications-none" label="Messages from the salon" onPress={() => navigation.navigate('Notifications')} />
               <MenuRow
-                icon="dns"
-                label="Salon server address"
-                hint={getApiBase() || 'On this phone (offline)'}
-                onPress={() => navigation.navigate('ServerSettings')}
-              />
-              <MenuRow
                 icon="system-update"
                 label="Check for updates"
                 hint={checking ? 'Checking GitHub…' : `Version ${currentVersion}`}
@@ -151,7 +144,6 @@ export function ProfileScreen() {
             <Card>
               <Text style={styles.about}>
                 Signed in as {roleLabel} · Version {currentVersion}
-                {isLocalMode() ? ' · saved on this phone' : ` · server ${getApiBase()}`}
               </Text>
               <Button label="Sign out" variant="secondary" onPress={confirmSignOut} style={{ marginTop: space(3) }} />
               <Button

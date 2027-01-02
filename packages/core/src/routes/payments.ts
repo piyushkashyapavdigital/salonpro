@@ -41,9 +41,6 @@ paymentsRouter.post(
   '/orders',
   requireAuth,
   handler(async (req, res) => {
-    if (!paymentsAvailable()) {
-      throw badRequest('Payments are not configured on this server. Please pay at the salon.');
-    }
     const body = z
       .object({
         purpose: z.enum(['wallet_recharge', 'appointment']),
@@ -99,6 +96,9 @@ paymentsRouter.post(
       referenceId = appt.id;
       label = 'Appointment payment';
       if (amount <= 0) throw badRequest('There is nothing left to pay on that appointment.');
+      if (!paymentsAvailable()) {
+        throw badRequest('Online payment is not available on this server. Pay at the salon or use your wallet.');
+      }
     }
 
     const order = await createOrder({
@@ -143,6 +143,31 @@ paymentsRouter.post(
     }
 
     const fresh = (await getOrder(order.id))!;
+
+    /* Counter top-up: no provider is configured in production, so the salon
+     * confirms the money was received. Never credited before that. */
+    if (fresh.mode === 'counter') {
+      const salonRow = await one<{ name: string }>('SELECT name FROM salons WHERE id = ?', salonId);
+      res.status(201).json({
+        order: toPaymentOrder(fresh),
+        pending: true,
+        message: 'Top-up request saved. Pay at the salon; the salon will confirm it and the money will appear in your wallet.',
+        checkout: {
+          provider: 'counter',
+          mode: 'counter',
+          keyId: '',
+          orderId: fresh.razorpayOrderId,
+          amount: fresh.amount,
+          currency: 'INR',
+          name: salonRow?.name ?? 'SalonPro',
+          description: label,
+          prefill: { name: req.auth!.name, contact: req.auth!.phone },
+        },
+        offer: { payAmount: amount, bonusAmount: bonus, totalValue: amount + bonus, label },
+      });
+      return;
+    }
+
     const simulated =
       env.nodeEnv !== 'production' && PAYMENT_MODE === 'simulated' && env.allowPaymentSimulation;
     res.status(201).json({
@@ -330,6 +355,9 @@ paymentsRouter.post(
       })
       .parse(req.body);
 
+    if (env.nodeEnv === 'production' && !integrations.razorpayLive) {
+      throw badRequest('Online payment verification is not available on this server. Pay at the salon.');
+    }
     const order = await getOrderByRazorpayId(body.razorpayOrderId);
     if (!order) throw notFound('Payment order not found.');
     if (!canAccessOrder(req.auth!, order)) {

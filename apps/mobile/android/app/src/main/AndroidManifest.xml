@@ -24,6 +24,13 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent-filter>
+        <!-- Salon join link: salonpro://join/<CODE> opens the join screen. -->
+        <intent-filter>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.DEFAULT" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="salonpro" android:host="join" />
+        </intent-filter>
       </activity>
 
       <!-- Serves the downloaded APK to the system package installer. -->

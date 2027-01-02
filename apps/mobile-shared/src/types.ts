@@ -316,9 +316,12 @@ export interface PaymentsConfigResponse {
 
 export interface CreateOrderResponse {
   order: PaymentOrder;
+  /** True when the top-up is waiting for the salon to confirm it at the counter. */
+  pending?: boolean;
+  message?: string;
   checkout: {
     provider: string;
-    mode: 'live' | 'test' | 'simulated';
+    mode: 'live' | 'test' | 'simulated' | 'counter';
     keyId: string;
     orderId: string;
     amount: number;
@@ -339,7 +342,8 @@ export interface CreateOrderResponse {
 
 export interface AdminMeResponse {
   user: SessionUser;
-  salon: Salon;
+  salon: Salon & { joinCode?: string | null; loginPinSet?: boolean };
+  joinCode?: string | null;
   branches: { id: string; name: string; status: string }[];
   capabilities: Record<string, boolean>;
 }

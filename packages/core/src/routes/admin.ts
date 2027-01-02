@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { Router } from '../lib/router';
 import { z } from 'zod';
-import { audit, can, requireAdmin, requireAuth, requireCapability } from '../auth';
+import { audit, can, hashPassword, requireAdmin, requireAuth, requireCapability, requirePermission } from '../auth';
 import { all, one, parseJson, run, scalar, tx } from '../db';
 import { badRequest, conflict, forbidden, handler, notFound } from '../lib/http';
 import { isoDate } from '@salonpro/shared';
@@ -12,6 +12,7 @@ import {
   rechargeOfferSchema,
   serviceSchema,
   staffSchema,
+  pinSchema,
   timeSchema,
   userUpdateSchema,
 } from '../lib/schemas';
@@ -29,7 +30,9 @@ import {
   topCustomers,
 } from '../services/analytics';
 import { adjust, ledger, liabilities, toWalletTransaction, getOrCreateWallet, walletView } from '../services/wallet';
-import { listOrders, PAYMENT_MODE } from '../services/payments';
+import { getOrder, listOrders, PAYMENT_MODE, toPaymentOrder } from '../services/payments';
+import { applyRecharge } from './payments';
+import { ensureJoinCode, publicSalon } from '../services/salons';
 import { refundPayment } from '../services/refunds';
 import { salonReferralStats, dashboard as referralDashboard, ensureReferralCode } from '../services/referral';
 import { listNotifications, notificationStats, reminderSettings, saveReminderSettings, runReminderPass, attemptSendAsync } from '../services/notifications';
@@ -629,6 +632,60 @@ adminRouter.post(
 );
 
 /* ------------------------------------------------------------------ */
+/* Wallet top-up requests (the salon confirms the money arrived)       */
+/* ------------------------------------------------------------------ */
+
+adminRouter.post(
+  '/topups/:id/confirm',
+  requirePermission('salon.payment.collect', 'Your role cannot confirm top-ups.'),
+  handler(async (req, res) => {
+    const { salonId } = await scope(req);
+    const order = await one<Record<string, any>>(
+      'SELECT * FROM payment_orders WHERE id = ? AND salonId = ?',
+      req.params.id!,
+      salonId,
+    );
+    if (!order) throw notFound('Top-up request not found.');
+    if (order.purpose !== 'wallet_recharge') throw badRequest('Only wallet top-ups can be confirmed here.');
+    if (order.status === 'paid') throw conflict('That top-up is already confirmed.');
+    if (!['created', 'attempted'].includes(String(order.status))) {
+      throw badRequest('That top-up is no longer waiting for confirmation.');
+    }
+    const result = await applyRecharge(order.id, `counter_${order.id}`, 'counter');
+    await audit(
+      req.auth!.id,
+      'payment.topup.confirm',
+      'payment_order',
+      order.id,
+      { amount: order.amount },
+      req.ip,
+      salonId,
+    );
+    res.json({ ...result, order: toPaymentOrder((await getOrder(order.id))!) });
+  }),
+);
+
+adminRouter.post(
+  '/topups/:id/reject',
+  requirePermission('salon.payment.collect', 'Your role cannot reject top-ups.'),
+  handler(async (req, res) => {
+    const { salonId } = await scope(req);
+    const order = await one<{ id: string; status: string; purpose: string }>(
+      'SELECT id, status, purpose FROM payment_orders WHERE id = ? AND salonId = ?',
+      req.params.id!,
+      salonId,
+    );
+    if (!order) throw notFound('Top-up request not found.');
+    if (order.purpose !== 'wallet_recharge') throw badRequest('Only wallet top-ups can be rejected here.');
+    if (order.status === 'paid') throw conflict('That top-up is already confirmed.');
+    if (!['created', 'attempted'].includes(order.status)) throw badRequest('That top-up is no longer waiting for confirmation.');
+    await run("UPDATE payment_orders SET status = 'failed' WHERE id = ? AND salonId = ?", order.id, salonId);
+    await audit(req.auth!.id, 'payment.topup.reject', 'payment_order', order.id, {}, req.ip, salonId);
+    res.json({ ok: true });
+  }),
+);
+
+/* ------------------------------------------------------------------ */
 /* Referrals                                                           */
 /* ------------------------------------------------------------------ */
 
@@ -1218,6 +1275,7 @@ adminRouter.post(
   handler(async (req, res) => {
     const { salonId } = await scope(req);
     const body = couponSchema.parse(req.body);
+    if (body.type === 'percent' && body.value > 100) throw badRequest('A percentage coupon cannot be more than 100.');
     if (await one('SELECT id FROM coupons WHERE UPPER(code) = UPPER(?)', body.code)) throw conflict('That coupon code already exists.');
     const id = crypto.randomUUID();
     await run('INSERT INTO coupons (id, salonId, code, type, value, minAmount, maxDiscount, startAt, endAt, usageLimit, usedCount, active, description) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)',
@@ -1235,6 +1293,9 @@ adminRouter.patch(
     const coupon = await one('SELECT * FROM coupons WHERE id = ? AND salonId = ?', req.params.id!, salonId);
     if (!coupon) throw notFound('Coupon not found.');
     const body = couponSchema.partial().parse(req.body);
+    const nextType = body.type ?? coupon.type;
+    const nextValue = body.value ?? coupon.value;
+    if (nextType === 'percent' && nextValue > 100) throw badRequest('A percentage coupon cannot be more than 100.');
     await run('UPDATE coupons SET code = ?, type = ?, value = ?, minAmount = ?, maxDiscount = ?, endAt = ?, usageLimit = ?, active = ?, description = ? WHERE id = ? AND salonId = ?',
       (body.code ?? coupon.code).toUpperCase(), body.type ?? coupon.type, body.value ?? coupon.value,
       body.minAmount ?? coupon.minAmount, body.maxDiscount ?? coupon.maxDiscount, body.endAt ?? coupon.endAt,
@@ -1438,9 +1499,11 @@ adminRouter.get(
   requireCapability(can.manageSalon, 'Only an owner can view salon settings.'),
   handler(async (req, res) => {
     const { salonId } = await scope(req);
-    const salon = await one('SELECT * FROM salons WHERE id = ?', salonId);
+    const salon = await one<Record<string, any>>('SELECT * FROM salons WHERE id = ?', salonId);
+    const joinCode = salon ? await ensureJoinCode(salon.id) : null;
     res.json({
-      salon: { ...salon, settings: readSettings(salon?.settings) },
+      salon: { ...publicSalon(salon), joinCode, settings: readSettings(salon?.settings) },
+      joinCode,
       integrations,
       payments: { mode: PAYMENT_MODE },
       refundPolicy:
@@ -1496,14 +1559,29 @@ adminRouter.patch(
   }),
 );
 
+/** The salon sets the PIN its staff and clients use to sign in. */
+adminRouter.post(
+  '/salon/pin',
+  requireCapability(can.manageSalon, 'Only an owner can change the salon PIN.'),
+  handler(async (req, res) => {
+    const { salonId } = await scope(req);
+    const body = z.object({ pin: pinSchema }).parse(req.body);
+    await run('UPDATE salons SET loginPinHash = ?, updatedAt = ? WHERE id = ?', hashPassword(body.pin), new Date().toISOString(), salonId);
+    await audit(req.auth!.id, 'salon.pin.set', 'salon', salonId, {}, req.ip, salonId);
+    res.json({ ok: true });
+  }),
+);
+
 adminRouter.get(
   '/me',
   handler(async (req, res) => {
     const { salonId, branchIds } = await scope(req);
-    const salon = await one('SELECT * FROM salons WHERE id = ?', salonId);
+    const salon = await one<Record<string, any>>('SELECT * FROM salons WHERE id = ?', salonId);
+    const joinCode = salon ? await ensureJoinCode(salon.id) : null;
     res.json({
       user: req.auth,
-      salon: { ...salon, settings: readSettings(salon?.settings) },
+      salon: { ...publicSalon(salon), joinCode, settings: readSettings(salon?.settings) },
+      joinCode,
       branches: await all(
         'SELECT id, name, status FROM branches WHERE id IN (' + (branchIds.length ? branchIds.map(() => '?').join(',') : "''") + ')',
         ...branchIds,

@@ -11,7 +11,6 @@ import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../../shared/auth';
-import { getApiBase } from '../../shared/api';
 import { admin } from '../../shared/endpoints';
 import { useAsync } from '../../shared/hooks';
 import { Avatar, Badge, Banner, Button, Card, Row, SectionTitle } from '../../shared/components';
@@ -31,7 +30,7 @@ export function MoreScreen() {
   const can = (permission: Permission) => permissions.includes(permission);
 
   const confirmSignOut = () =>
-    Alert.alert('Sign out?', 'You will need your mobile number to sign back in.', [
+    Alert.alert('Sign out?', 'You will need your mobile number and the salon PIN to sign back in.', [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Sign out', style: 'destructive', onPress: () => void signOut() },
     ]);
@@ -98,20 +97,10 @@ export function MoreScreen() {
           {can('salon.settings.manage') || can('salon.user.manage') ? (
             <MenuRow icon="settings" label="Salon settings" hint="Salon details, branches, users & roles" onPress={() => navigation.navigate('Settings')} />
           ) : null}
-          {can('salon.settings.manage') ? (
-            <MenuRow icon="add-business" label="Add salon" hint="Create a salon and its owner login" onPress={() => navigation.navigate('AddSalon')} />
-          ) : null}
         </Card>
 
         <SectionTitle title="This device" />
         <Card padded={false}>
-          <GuideModeRow />
-          <MenuRow
-            icon="dns"
-            label="Server address"
-            hint={getApiBase() || 'On this phone (offline)'}
-            onPress={() => navigation.navigate('ServerSettings')}
-          />
           <MenuRow
             icon="system-update"
             label="Check for updates"
@@ -130,8 +119,7 @@ export function MoreScreen() {
         </Card>
 
         <Text style={styles.footnote}>
-          Guide mode shows a step-by-step tour of every screen. Without a server address, everything is saved on this phone;
-          messages (SMS, WhatsApp) are not sent and no real money is charged.
+          All salons, clients and visits are kept on the salon server, so every phone sees the same data.
         </Text>
       </ScrollView>
     </SafeAreaView>

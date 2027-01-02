@@ -11,7 +11,6 @@ import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from '../../shared/components';
 import { customer, payments } from '../../shared/endpoints';
-import { isLocalMode } from '../../shared/api';
 import { startCheckout } from '../../shared/checkout';
 import { errorMessage, useAsync } from '../../shared/hooks';
 import { useAuth } from '../../shared/auth';
@@ -40,11 +39,14 @@ export function WalletScreen() {
     try {
       const order = await payments.createOrder({
         purpose: 'wallet_recharge',
-        amount: params.amount,
-        ...(params.offerId ? { offerId: params.offerId } : {}),
+        ...(params.offerId ? { offerId: params.offerId } : { amount: params.amount }),
       });
       const outcome = await startCheckout(order);
-      if (outcome.status === 'paid') {
+      if (outcome.status === 'pending') {
+        setMessage({ tone: 'info', text: outcome.message });
+        await wallet.reload();
+        await refresh();
+      } else if (outcome.status === 'paid') {
         const total = params.amount + params.bonus;
         setMessage({
           tone: 'success',
@@ -144,7 +146,7 @@ export function WalletScreen() {
                     </Text>
                   </View>
                   <Button
-                    label={busyOffer === offer.id ? 'Adding…' : `Pay ${formatMoney(offer.payAmount)}`}
+                    label={busyOffer === offer.id ? 'Adding…' : `Add ${formatMoney(offer.payAmount)}`}
                     size="sm"
                     onPress={() =>
                       void recharge({
@@ -169,7 +171,8 @@ export function WalletScreen() {
               <Text style={styles.customTitle}>Add your own amount</Text>
             </View>
             <Text style={styles.customNote}>
-              Top up any amount from ₹100. The offers above add bonus value; a custom top-up adds exactly what you pay.
+              Top up any amount from ₹100. If online payment is on, you pay now. Otherwise pay at the salon and the salon
+              confirms it — the money appears in your wallet after that.
             </Text>
             <Field
               label="Amount (₹)"
@@ -243,9 +246,7 @@ export function WalletScreen() {
           )}
 
           <Text style={styles.footnote}>
-            {isLocalMode()
-              ? 'Balances are worked out from the wallet records saved on this phone: every line above is a recorded movement, never an edited number.'
-              : 'Balances are derived from an append-only ledger on the server: every line above is a recorded movement, never an edited number.'}
+            Balances come from your salon's wallet records. Every line above is a recorded movement, never an edited number.
           </Text>
         </View>
       </ScrollView>

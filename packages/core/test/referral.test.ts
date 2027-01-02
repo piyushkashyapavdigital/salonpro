@@ -1,6 +1,6 @@
 import { test, beforeAll as before, afterAll as after, beforeEach } from 'bun:test';
 import assert from 'node:assert/strict';
-import { getHarness, ACCOUNTS, dayFrom, type Harness } from './harness';
+import { getHarness, ACCOUNTS, dayFrom, moveToToday, type Harness } from './harness';
 
 let h: Harness;
 before(async () => {
@@ -64,6 +64,7 @@ async function bookAndComplete(customerTokenValue: string, dayOffset = 3): Promi
 }
 
 async function complete(appointmentId: string) {
+  await moveToToday(h, appointmentId);
   const reception = await h.login(ACCOUNTS.receptionist);
   for (const status of ['confirmed', 'checked_in', 'in_progress']) {
     await h.post(`/admin/appointments/${appointmentId}/status`, { status }, reception);

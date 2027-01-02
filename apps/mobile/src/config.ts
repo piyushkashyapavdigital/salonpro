@@ -1,13 +1,13 @@
 /**
  * Build-time configuration for the unified SalonPro app.
  *
- * `BUILD_API_BASE` is where this build looks for the API by default. It is
- * empty on purpose: with no server address the app runs fully offline, with all
- * data kept on the phone. Entering a server address (sign-in screen → "Salon
- * server address", or Settings → Server address) switches the app to that
- * server, for example a SalonPro server running on the salon's own computer.
+ * The app talks to the SalonPro server, so phones share one live database.
+ * `SALONPRO_API_BASE` can replace the default address at build time.
  */
-export const BUILD_API_BASE = '';
+export const BUILD_API_BASE = 'https://salonpro-rosy.vercel.app';
+
+/** Public web address, used for join links and review pages. */
+export const WEB_ORIGIN = 'https://salonpro-rosy.vercel.app';
 
 /** True in Metro/debug builds, false in release bundles. */
 export function isDevBuild(): boolean {
@@ -19,7 +19,7 @@ export const SERVER_PRESETS: string[] = isDevBuild()
   ? ['http://192.168.1.34:4000', 'http://10.0.2.2:4000']
   : [];
 
-export const APP_VERSION = '2.3.2';
+export const APP_VERSION = '2.4.0';
 export const APP_NAME = 'SalonPro';
 
 /**

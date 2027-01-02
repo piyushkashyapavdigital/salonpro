@@ -3,8 +3,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { useAuth } from '../shared/auth';
 import { colors } from '../shared/theme';
 import { SignInScreen } from '../screens/SignInScreen';
-import { AddSalonScreen } from '../screens/AddSalonScreen';
-import { ServerSettingsScreen } from '../screens/ServerSettingsScreen';
+import { JoinSalonScreen } from '../screens/JoinSalonScreen';
 import { GuideProvider } from '../guide/GuideMode';
 import { ClientNavigator } from './ClientNavigator';
 import { VendorNavigator } from './VendorNavigator';
@@ -17,8 +16,7 @@ function AuthNavigator() {
   return (
     <AuthStack.Navigator screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
       <AuthStack.Screen name="SignIn" component={SignInScreen} options={{ animation: 'fade' }} />
-      <AuthStack.Screen name="AddSalonAuth" component={AddSalonScreen} />
-      <AuthStack.Screen name="ServerSettings" component={ServerSettingsScreen} />
+      <AuthStack.Screen name="JoinSalon" component={JoinSalonScreen} />
     </AuthStack.Navigator>
   );
 }

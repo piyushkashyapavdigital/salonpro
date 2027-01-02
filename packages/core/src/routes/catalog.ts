@@ -12,6 +12,21 @@ import { PAYMENT_MODE, paymentsAvailable } from '../services/payments';
 
 export const catalogRouter = new Router();
 
+/** Public: look up a salon by the join code shown on its QR. No auth needed. */
+catalogRouter.get(
+  '/lookup/:code',
+  handler(async (req, res) => {
+    const code = String(req.params.code ?? '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (code.length < 4) throw notFound('That salon code is not valid.');
+    const salon = await one<{ id: string; name: string; address: string }>(
+      "SELECT id, name, address FROM salons WHERE UPPER(joinCode) = ? AND status = 'active'",
+      code,
+    );
+    if (!salon) throw notFound('That salon code is not valid. Check the code and try again.');
+    res.json({ salon: { name: salon.name, address: salon.address } });
+  }),
+);
+
 catalogRouter.get(
   '/salon',
   requireAuth,

@@ -78,20 +78,13 @@ const qs = (params: Record<string, string | number | boolean | undefined | null>
 /* ------------------------------------------------------------------ */
 
 export const auth = {
-  /** On-phone sign-in: pick Admin, Salon or Client, then phone and name. */
-  localLogin: (body: { role: Role; phone: string; name?: string }) =>
-    api<SessionResponse>('/auth/local-login', { method: 'POST', body, anonymous: true }),
+  /** Sign in with the mobile number and the salon PIN. The server sets the role. */
+  pinLogin: (body: { phone: string; pin: string }) =>
+    api<SessionResponse>('/auth/pin-login', { method: 'POST', body, anonymous: true }),
 
-  /** Create a salon on this phone and sign in as its owner. */
-  registerSalon: (body: {
-    name: string;
-    address: string;
-    contact?: string | null;
-    ownerName: string;
-    ownerPhone: string;
-    branchName?: string;
-    plan?: 'trial' | 'growth' | 'pro';
-  }) => api<SessionResponse>('/auth/register-salon', { method: 'POST', body }),
+  /** Join a salon with its join code (from the salon's QR or the desk). */
+  join: (body: { joinCode: string; name: string; phone: string }) =>
+    api<SessionResponse>('/auth/join', { method: 'POST', body, anonymous: true }),
 
   requestOtp: (phone: string) =>
     api<OtpRequestResponse>('/auth/otp/request', { method: 'POST', body: { phone }, anonymous: true }),
@@ -144,6 +137,10 @@ export const catalog = {
   coupons: () => api<CouponsResponse>('/catalog/coupons'),
   referralInfo: (code: string) =>
     api<ReferralInfoResponse>(`/catalog/join/${encodeURIComponent(code)}`, { anonymous: true }),
+
+  /** Look up a salon by its join code before the customer joins. */
+  lookupSalon: (code: string) =>
+    api<{ salon: { name: string; address: string } }>(`/catalog/lookup/${encodeURIComponent(code)}`, { anonymous: true }),
 
   validateCoupon: (body: { code: string; amount: number }) =>
     api<{ code: string; discount: number; description: string }>('/catalog/coupons/validate', {
@@ -229,9 +226,12 @@ export const payments = {
   config: () => api<PaymentsConfigResponse>('/payments/config', { anonymous: true }),
   createOrder: (body: {
     purpose: 'wallet_recharge' | 'appointment' | 'package';
-    amount: number;
+    amount?: number;
+    offerId?: string;
+    appointmentId?: string;
     referenceId?: string;
     couponCode?: string;
+    idempotencyKey?: string;
   }) => api<CreateOrderResponse>('/payments/orders', { method: 'POST', body }),
   verify: (body: {
     razorpayOrderId: string;
@@ -382,6 +382,13 @@ export const admin = {
 
   payments: (params: { status?: string; limit?: number } = {}) =>
     api<AdminPaymentsResponse>(`/admin/payments${qs(params)}`),
+  /** Confirm a wallet top-up at the counter; the wallet is credited now. */
+  confirmTopup: (id: string) =>
+    api<{ ok?: boolean; credited?: boolean; wallet?: Wallet | null }>(`/admin/topups/${encodeURIComponent(id)}/confirm`, { method: 'POST', body: {} }),
+  rejectTopup: (id: string) =>
+    api<{ ok: true }>(`/admin/topups/${encodeURIComponent(id)}/reject`, { method: 'POST', body: {} }),
+  /** Set the salon login PIN that staff and clients use. */
+  setSalonPin: (pin: string) => api<{ ok: true }>('/admin/salon/pin', { method: 'POST', body: { pin } }),
   wallet: (params: { customerId?: string; type?: string; balanceType?: 'cash' | 'bonus'; limit?: number } = {}) =>
     api<AdminWalletResponse>(`/admin/wallet${qs(params)}`),
   audit: (params: { limit?: number } = {}) => api<AdminAuditResponse>(`/admin/audit${qs(params)}`),

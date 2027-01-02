@@ -3,13 +3,15 @@ import { Router } from '../lib/router';
 import { z } from 'zod';
 import { createSession, audit, buildSessionUser, requireAuth, requirePermission, revokeAllSessions, revokeSession, verifyPassword, hashPassword } from '../auth';
 import { all, one, run, tx } from '../db';
-import { badRequest, clientIp, forbidden, handler, HttpError, notFound, unauthorized } from '../lib/http';
+import { badRequest, clientIp, conflict, forbidden, handler, HttpError, notFound, unauthorized } from '../lib/http';
 import { env, integrations } from '../env';
 import { assertUnderRateLimit, recordAttempt } from '../auth';
 import { ensureReferralCode, resolveAttribution } from '../services/referral';
 import { walletView } from '../services/wallet';
 import { savePreferences } from '../services/notifications';
 import { SCOPED } from '../lib/scope';
+import { pinSchema } from '../lib/schemas';
+import { salonAccountFor } from '../services/salons';
 
 export const authRouter = new Router();
 
@@ -117,6 +119,7 @@ authRouter.post(
         code: z.string().min(4).max(8),
         name: z.string().trim().min(2).max(80).optional(),
         referralToken: z.string().optional(),
+        joinCode: z.string().trim().max(20).optional(),
       })
       .parse(req.body);
     const phone = normalizePhone(body.phone);
@@ -157,11 +160,22 @@ authRouter.post(
     );
 
     if (!user) {
-      /* Customer self-registration. */
-      const salon = await one<{ id: string; ownerId: string }>(
-        "SELECT id, ownerId FROM salons WHERE status = 'active' ORDER BY createdAt LIMIT 1",
-      );
-      if (!salon) throw badRequest('The salon is not set up yet.');
+      /* Customer self-registration. Production needs the salon's join code so a
+       * new customer is never dropped into some other salon; development keeps
+       * the first-salon fallback for tooling and tests. */
+      let salon: { id: string; ownerId: string } | null = null;
+      if (body.joinCode) {
+        salon = (await one<{ id: string; ownerId: string }>(
+          "SELECT id, ownerId FROM salons WHERE UPPER(joinCode) = ? AND status = 'active'",
+          body.joinCode.toUpperCase(),
+        )) ?? null;
+        if (!salon) throw badRequest('That salon code is not valid.');
+      } else if (env.nodeEnv !== 'production') {
+        salon = (await one<{ id: string; ownerId: string }>(
+          "SELECT id, ownerId FROM salons WHERE status = 'active' ORDER BY createdAt LIMIT 1",
+        )) ?? null;
+      }
+      if (!salon) throw badRequest('Join your salon with its salon code first.');
       const id = crypto.randomUUID();
       const now = new Date().toISOString();
       const name = body.name?.trim() || `Guest ${phone.slice(-4)}`;
@@ -195,6 +209,142 @@ authRouter.post(
       token,
       user: sessionUser,
       wallet: sessionUser.role === 'customer' && salonId ? await walletView(salonId, user.id) : null,
+    });
+  }),
+);
+
+/**
+ * PIN sign-in.
+ *
+ * The salon sets one PIN; staff and clients sign in with their own mobile
+ * number and that PIN. The server decides the role from the account, so nobody
+ * can pick "Admin" on the form. Platform admin accounts cannot sign in here.
+ */
+authRouter.post(
+  '/pin-login',
+  handler(async (req, res) => {
+    const body = z.object({ phone: z.string(), pin: pinSchema }).parse(req.body);
+    const phone = normalizePhone(body.phone);
+    if (!phoneSchema.safeParse(phone).success) throw badRequest('Enter a valid 10 digit mobile number.');
+    const ip = clientIp(req);
+    await assertUnderRateLimit(`pin:${phone}`, 'pin_login', 10, 15);
+    await assertUnderRateLimit(`pin-ip:${ip}`, 'pin_login', 30, 15);
+    await recordAttempt(`pin:${phone}`, 'pin_login');
+    await recordAttempt(`pin-ip:${ip}`, 'pin_login');
+
+    const user = await one<{ id: string; name: string; role: string; status: string }>(
+      'SELECT id, name, role, status FROM users WHERE phone = ?',
+      phone,
+    );
+    if (!user) throw unauthorized('That mobile number or PIN is not correct.');
+    if (user.status === 'deactivated') throw unauthorized('This account has been deactivated. Contact the salon.');
+    if (user.role === 'super_admin') throw forbidden('Admin sign-in is not available in the app.');
+
+    const salon = await salonAccountFor(user.id, user.role);
+    if (!salon) throw unauthorized('No salon is linked to this account yet. Join with your salon code first.');
+    if (salon.status !== 'active') throw unauthorized('This salon is suspended. Contact the platform administrator.');
+    if (!salon.loginPinHash) {
+      throw unauthorized('This salon has not set a login PIN yet. Ask the salon owner to set it in Settings.');
+    }
+    if (!verifyPassword(body.pin, salon.loginPinHash)) {
+      throw unauthorized('That mobile number or PIN is not correct.');
+    }
+
+    const token = await createSession(user.id, req);
+    const sessionUser = await sessionAfterLogin(user.id, token);
+    await audit(user.id, 'auth.login', 'user', user.id, { method: 'pin' }, ip, sessionUser.salonId);
+    const salonId = sessionUser.salonId;
+    res.json({
+      token,
+      user: sessionUser,
+      wallet: sessionUser.role === 'customer' && salonId ? await walletView(salonId, user.id) : null,
+    });
+  }),
+);
+
+/**
+ * Join a salon with its join code (from the salon's QR or the code at the desk).
+ *
+ * A new mobile number becomes a client of that salon. A number that is already
+ * a client of the same salon signs straight back in — the QR was shown at the
+ * salon. A number registered at another salon is refused so data never mixes.
+ */
+authRouter.post(
+  '/join',
+  handler(async (req, res) => {
+    const body = z
+      .object({
+        joinCode: z.string().trim().min(4).max(20),
+        name: z.string().trim().min(2).max(80),
+        phone: z.string(),
+      })
+      .parse(req.body);
+    const phone = normalizePhone(body.phone);
+    if (!phoneSchema.safeParse(phone).success) throw badRequest('Enter a valid 10 digit mobile number.');
+    const ip = clientIp(req);
+    await assertUnderRateLimit(`join:${ip}`, 'salon_join', 20, 15);
+    await assertUnderRateLimit(`join-phone:${phone}`, 'salon_join', 10, 15);
+    await recordAttempt(`join:${ip}`, 'salon_join');
+    await recordAttempt(`join-phone:${phone}`, 'salon_join');
+
+    const code = body.joinCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    const salon = await one<{ id: string; name: string; status: string }>(
+      'SELECT id, name, status FROM salons WHERE UPPER(joinCode) = ?',
+      code,
+    );
+    if (!salon) throw notFound('That salon code is not valid. Check the code and try again.');
+    if (salon.status !== 'active') throw forbidden('That salon is not active.');
+
+    let user = await one<{ id: string; name: string; role: string; status: string }>(
+      'SELECT id, name, role, status FROM users WHERE phone = ?',
+      phone,
+    );
+    if (user) {
+      if (user.role !== 'customer') {
+        throw conflict('That mobile number is a staff login. Sign in with your mobile number and PIN.');
+      }
+      if (user.status === 'deactivated') throw unauthorized('This account has been deactivated. Contact the salon.');
+      const profile = await one<{ salonId: string | null }>('SELECT salonId FROM customer_profiles WHERE customerId = ?', user.id);
+      if (profile?.salonId && profile.salonId !== salon.id) {
+        throw conflict('That mobile number is already registered with another salon.');
+      }
+      if (!profile) {
+        await tx(async () => {
+          await run(
+            'INSERT INTO customer_profiles (customerId, salonId, totalVisits, totalCompletedSpend, preferredServices, marketingConsent, createdAt) VALUES (?,?,?,?,?,?,?)',
+            user!.id, salon.id, 0, 0, '[]', 0, new Date().toISOString(),
+          );
+          await savePreferences(user!.id, {});
+          await ensureReferralCode(salon.id, user!.id);
+        });
+      }
+    } else {
+      const id = crypto.randomUUID();
+      const now = new Date().toISOString();
+      await tx(async () => {
+        await run(
+          'INSERT INTO users (id, name, phone, email, role, status, isDemo, createdAt, updatedAt) VALUES (?,?,?,?,?,?,?,?,?)',
+          id, body.name, phone, null, 'customer', 'active', 0, now, now,
+        );
+        await run(
+          'INSERT INTO customer_profiles (customerId, salonId, totalVisits, totalCompletedSpend, preferredServices, marketingConsent, createdAt) VALUES (?,?,?,?,?,?,?)',
+          id, salon.id, 0, 0, '[]', 0, now,
+        );
+        await savePreferences(id, {});
+        await ensureReferralCode(salon.id, id);
+      });
+      user = { id, name: body.name, role: 'customer', status: 'active' };
+    }
+
+    const token = await createSession(user.id, req);
+    const sessionUser = await sessionAfterLogin(user.id, token);
+    await audit(user.id, 'auth.join', 'salon', salon.id, { method: 'join_code' }, ip, salon.id);
+    res.status(201).json({
+      token,
+      user: sessionUser,
+      wallet: await walletView(salon.id, user.id),
+      salon: { id: salon.id, name: salon.name },
+      notice: `Welcome to ${salon.name}.`,
     });
   }),
 );

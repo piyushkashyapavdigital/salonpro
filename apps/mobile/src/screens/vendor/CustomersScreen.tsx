@@ -263,7 +263,7 @@ export function CustomerDetailScreen() {
                     <Button label="Debit" variant="danger" loading={busy} onPress={() => void adjust(-1)} style={{ flex: 1 }} disabled={busy} />
                   </View>
                   <Text style={styles.note}>
-                    Every adjustment is an append-only ledger entry with your name on it. Nothing is edited or deleted, which is
+                    Every adjustment is recorded with your name and the reason. Nothing is edited or deleted, which is
                     why the reason is required.
                   </Text>
                 </>

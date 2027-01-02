@@ -17,7 +17,6 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import type { ApiErrorShape } from '../core';
 import { BUILD_API_BASE, isDevBuild } from '../config';
 import { ApiError } from './apiError';
-import { localRequest } from './local';
 import { getSecureItem, migrateLegacyItem, setSecureItem } from './secureStore';
 
 export { ApiError };
@@ -81,9 +80,9 @@ export function getApiBase(): string {
   return cachedBase ?? DEFAULT_API_BASE;
 }
 
-/** True when there is no server address: the app uses the on-phone engine. */
+/** The app always talks to the SalonPro server now. Kept so old callers compile. */
 export function isLocalMode(): boolean {
-  return getApiBase() === '';
+  return false;
 }
 
 /** Load the stored address once at start-up. */
@@ -261,11 +260,6 @@ interface RequestOptions {
 export async function api<T = unknown>(path: string, options: RequestOptions = {}): Promise<T> {
   const method = options.method ?? 'GET';
 
-  /* On-phone mode: no server, no network. */
-  if (isLocalMode() && !path.startsWith('http')) {
-    return (await localRequest(path, method, options.body)) as T;
-  }
-
   const headers: Record<string, string> = { accept: 'application/json' };
   if (options.body !== undefined) headers['content-type'] = 'application/json';
   const token = options.anonymous ? null : cachedToken;
@@ -325,7 +319,7 @@ export async function api<T = unknown>(path: string, options: RequestOptions = {
   return data as T;
 }
 
-/** Kept for callers that only need to know whether the phone is storing data locally. */
+/** Clears the session token (kept for old callers). */
 export async function clearLocalData(): Promise<void> {
-  await localRequest('/auth/logout', 'POST');
+  await setToken(null);
 }

@@ -1,6 +1,6 @@
 import { test, beforeAll as before, afterAll as after, beforeEach } from 'bun:test';
 import assert from 'node:assert/strict';
-import { getHarness, ACCOUNTS, dayFrom, type Harness } from './harness';
+import { getHarness, ACCOUNTS, dayFrom, moveToToday, type Harness } from './harness';
 
 let h: Harness;
 before(async () => {
@@ -28,6 +28,7 @@ async function pickBooking(token: string, dayOffset = 3) {
 }
 
 async function walkToCompleted(appointmentId: string, token: string, method = 'cash') {
+  await moveToToday(h, appointmentId);
   for (const status of ['confirmed', 'checked_in', 'in_progress']) {
     const res = await h.post(`/admin/appointments/${appointmentId}/status`, { status }, token);
     assert.equal(res.status, 200, `transition to ${status} failed: ${JSON.stringify(res.data)}`);
@@ -123,6 +124,26 @@ test('the appointment status machine rejects an illegal jump', async () => {
     reception,
   );
   assert.equal(jump.status, 409);
+});
+
+test('a visit dated in the future cannot be completed', async () => {
+  const customer = await h.login(ACCOUNTS.customer1);
+  const { branchId, service, date, slot } = await pickBooking(customer, 3);
+  const created = await h.post(
+    '/customer/bookings',
+    { branchId, serviceIds: [service.id], date, startTime: slot.startTime, staffId: slot.staffId },
+    customer,
+  );
+  const id = created.data.appointment.id;
+  const reception = await h.login(ACCOUNTS.receptionist);
+  for (const status of ['confirmed', 'checked_in', 'in_progress']) {
+    const res = await h.post(`/admin/appointments/${id}/status`, { status }, reception);
+    assert.equal(res.status, 200, JSON.stringify(res.data));
+  }
+  const done = await h.post(`/admin/appointments/${id}/status`, { status: 'completed', paymentMethod: 'cash' }, reception);
+  assert.equal(done.status, 400, JSON.stringify(done.data));
+  const record = await h.db.one('SELECT id FROM service_records WHERE appointmentId = ?', id);
+  assert.equal(record, undefined, 'no service record is written for a future visit');
 });
 
 test('completing a visit writes a service record and stamps the profile', async () => {

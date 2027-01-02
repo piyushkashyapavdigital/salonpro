@@ -1,6 +1,6 @@
 import { test, beforeAll as before, afterAll as after, beforeEach, describe } from 'bun:test';
 import assert from 'node:assert/strict';
-import { ACCOUNTS, dayFrom, getHarness, tick, type Harness } from './harness';
+import { ACCOUNTS, dayFrom, getHarness, moveToToday, tick, type Harness } from './harness';
 
 /*
  * End-to-end smoke tests.
@@ -241,7 +241,8 @@ describe('admin journey', () => {
     assert.equal(before.data.overview.appointmentsBooked >= 1, true);
     assert.ok(before.data.upcomingToday.some((a: any) => a.id === appointmentId));
 
-    /* Walk the status machine to completed. */
+    /* Walk the status machine to completed (move the visit to today first: future visits cannot be completed). */
+    await moveToToday(h, appointmentId);
     for (const status of ['confirmed', 'checked_in', 'in_progress', 'completed']) {
       const res = await h.post<any>(`/admin/appointments/${appointmentId}/status`, { status }, owner);
       assert.equal(res.status, 200, `transition to ${status} failed: ${JSON.stringify(res.data)}`);
@@ -319,6 +320,7 @@ describe('admin journey', () => {
     );
     assert.equal(booking.status, 201, JSON.stringify(booking.data));
     const appointmentId = booking.data.appointment.id as string;
+    await moveToToday(h, appointmentId);
     for (const status of ['confirmed', 'checked_in', 'in_progress', 'completed']) {
       await h.post(`/admin/appointments/${appointmentId}/status`, { status, paymentMethod: 'cash' }, owner);
     }
@@ -403,6 +405,7 @@ describe('referral journey', () => {
     );
     assert.equal(booking.status, 201, JSON.stringify(booking.data));
     const appointmentId = booking.data.appointment.id as string;
+    await moveToToday(h, appointmentId);
     for (const status of ['confirmed', 'checked_in', 'in_progress', 'completed']) {
       await h.post(`/admin/appointments/${appointmentId}/status`, { status }, owner);
     }

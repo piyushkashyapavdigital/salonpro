@@ -95,7 +95,10 @@ interface CreateOrderArgs {
 
 export function createOrder(args: CreateOrderArgs) {
   return tx(async () => {
-    if (!paymentsAvailable()) {
+    /* Wallet top-ups can still be requested when online payments are not
+     * configured: the salon confirms them at the counter. Anything else needs
+     * a configured payment provider. */
+    if (!paymentsAvailable() && args.purpose !== 'wallet_recharge') {
       throw new HttpError(503, 'payments_unavailable', 'Payments are not configured on this server.');
     }
     if (args.amount < 100) throw badRequest('The minimum payment is \u20b91.');
@@ -132,9 +135,14 @@ export function createOrder(args: CreateOrderArgs) {
       }
     }
 
+    /* No live keys and production: the top-up waits for the salon to confirm
+     * it. Nothing is credited until an owner or staff member confirms. */
+    const counterMode = !integrations.razorpayLive && env.nodeEnv === 'production' && args.purpose === 'wallet_recharge';
     const razorpayOrderId = integrations.razorpayLive
       ? `order_pending_${crypto.randomUUID()}` // replaced after the live API call
-      : `order_sim_${crypto.randomBytes(8).toString('hex')}`;
+      : counterMode
+        ? `order_counter_${crypto.randomBytes(8).toString('hex')}`
+        : `order_sim_${crypto.randomBytes(8).toString('hex')}`;
     const id = crypto.randomUUID();
     await run(
       `INSERT INTO payment_orders
@@ -149,7 +157,7 @@ export function createOrder(args: CreateOrderArgs) {
       'INR',
       args.purpose,
       'created',
-      PAYMENT_MODE,
+      counterMode ? 'counter' : PAYMENT_MODE,
       args.referenceId ?? null,
       args.receipt ?? null,
       args.notes ? JSON.stringify(args.notes) : null,

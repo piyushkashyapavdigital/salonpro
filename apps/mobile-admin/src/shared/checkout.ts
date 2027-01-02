@@ -6,17 +6,19 @@
 /**
  * Payments, from the app's side.
  *
- * The rule this file exists to enforce: the app never decides that money moved.
- * It opens the provider's sheet (or, on a simulated server, the provider's own
- * simulated signature), and the *server* verifies the signature before anything
- * is marked paid. If verification fails, the app says the payment failed.
+ * The app never decides that money moved. It opens the provider's sheet (or a
+ * simulated checkout on a development server) and the *server* verifies the
+ * signature before anything is marked paid. When the server has no payment
+ * provider, a wallet top-up becomes a request that the salon confirms at the
+ * counter — it is never credited by the app.
  */
-import { ApiError, isLocalMode } from './api';
+import { ApiError } from './api';
 import { payments } from './endpoints';
 import type { CreateOrderResponse } from './types';
 
 export type PaymentOutcome =
   | { status: 'paid'; message: string }
+  | { status: 'pending'; message: string }
   | { status: 'cancelled'; message: string }
   | { status: 'failed'; message: string };
 
@@ -47,10 +49,19 @@ export async function startCheckout(
 ): Promise<PaymentOutcome> {
   const checkout = order.checkout;
 
-  /* --- Simulated server -------------------------------------------------
+  /* --- Counter top-up: no provider, the salon confirms ------------------- */
+  if (checkout.mode === 'counter' || checkout.provider === 'counter') {
+    return {
+      status: 'pending',
+      message:
+        order.message ??
+        'Top-up request saved. Pay at the salon; the salon will confirm it and the money will appear in your wallet.',
+    };
+  }
+
+  /* --- Simulated server (development only) ------------------------------
    * No Razorpay keys are configured, so the API signed the payment itself.
-   * The signature still goes through the normal verification endpoint: the
-   * test path exercises production code instead of bypassing it. */
+   * The signature still goes through the normal verification endpoint. */
   if (checkout.mode === 'simulated') {
     if (checkout.simulatedSignature && checkout.simulatedPaymentId) {
       try {
@@ -61,9 +72,7 @@ export async function startCheckout(
         });
         return {
           status: 'paid',
-          message: isLocalMode()
-            ? 'Saved on this phone. No real money moved.'
-            : 'Simulated payment verified by the server. No money moved — this server has no Razorpay keys.',
+          message: 'Simulated payment verified by the server. No money moved — this server has no Razorpay keys.',
         };
       } catch (err) {
         return { status: 'failed', message: err instanceof ApiError ? err.message : 'Verification failed.' };
@@ -71,7 +80,7 @@ export async function startCheckout(
     }
     try {
       await payments.simulate({ razorpayOrderId: checkout.orderId });
-      return { status: 'paid', message: isLocalMode() ? 'Saved on this phone. No real money moved.' : 'Simulated payment recorded. No money moved.' };
+      return { status: 'paid', message: 'Simulated payment recorded. No money moved.' };
     } catch (err) {
       return { status: 'failed', message: err instanceof ApiError ? err.message : 'Simulation failed.' };
     }
@@ -100,7 +109,7 @@ export async function startCheckout(
         name: prefill.name ?? checkout.prefill.name,
         contact: prefill.contact ?? checkout.prefill.contact,
       },
-      theme: { color: '#DB2777' },
+      theme: { color: '#0c6e62' },
     });
   } catch (err) {
     const description = (err as { description?: string; message?: string })?.description ?? (err as Error)?.message;

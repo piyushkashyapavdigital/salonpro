@@ -10,7 +10,6 @@ import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { catalog, customer } from '../../shared/endpoints';
-import { isLocalMode } from '../../shared/api';
 import { errorMessage, useAsync } from '../../shared/hooks';
 import { useAuth } from '../../shared/auth';
 import { Banner, Button, Card, Chip, Empty, Field, Loading, SectionTitle } from '../../shared/components';
@@ -57,7 +56,7 @@ export function BookScreen() {
   const discount = appliedCoupon?.discount ?? 0;
   const total = Math.max(0, subtotal - discount);
   const walletBalance = wallet?.totalBalance ?? 0;
-  const walletCovers = walletBalance >= total;
+  const walletCovers = total > 0 && walletBalance >= total;
 
   const toggleService = (id: string) => {
     setSlot(null);
@@ -77,10 +76,23 @@ export function BookScreen() {
     }
   };
 
+  /* One key per draft: a double tap sends the same key, so the server returns
+   * the same appointment instead of creating a duplicate visit. */
+  const idempotencyKey = useMemo(
+    () =>
+      `app-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+    [activeBranch, selected.join(','), date, slot?.startTime, slot?.staffId, appliedCoupon?.code, preference, notes],
+  );
+
   const confirm = useCallback(async () => {
+    if (busy) return;
     setError(null);
     if (!activeBranch || !selected.length || !slot) {
       setError('Choose a branch, at least one service, and a time.');
+      return;
+    }
+    if (preference === 'wallet' && !walletCovers) {
+      setError('Your wallet balance is not enough for this booking. Top up first or choose Pay at the salon.');
       return;
     }
     setBusy(true);
@@ -94,7 +106,7 @@ export function BookScreen() {
         couponCode: appliedCoupon?.code ?? null,
         notes: notes.trim() || null,
         paymentPreference: preference,
-        idempotencyKey: `app-${Date.now()}-${selected.length}`,
+        idempotencyKey,
       });
       navigation.navigate('VisitDetail', { id: result.appointment.id });
       setSlot(null);
@@ -107,7 +119,7 @@ export function BookScreen() {
     } finally {
       setBusy(false);
     }
-  }, [activeBranch, selected, slot, date, appliedCoupon, notes, preference, navigation]);
+  }, [busy, activeBranch, selected, slot, date, appliedCoupon, notes, preference, navigation, idempotencyKey, walletCovers]);
 
   if (branches.loading && !branches.data) return <Loading label="Loading the salon…" />;
 
@@ -238,7 +250,10 @@ export function BookScreen() {
                   <Text style={styles.paySub}>Settle the bill when you arrive — cash, UPI or card.</Text>
                 </View>
               </Pressable>
-              <Pressable onPress={() => setPreference('wallet')} style={[styles.payRow, styles.payRowBorder]}>
+              <Pressable
+                onPress={() => (walletCovers ? setPreference('wallet') : setError('Your wallet balance is not enough for this booking. Top up first or choose Pay at the salon.'))}
+                style={[styles.payRow, styles.payRowBorder, !walletCovers && { opacity: 0.65 }]}
+              >
                 <MaterialIcons
                   name={preference === 'wallet' ? 'radio-button-checked' : 'radio-button-unchecked'}
                   size={22}
@@ -248,14 +263,12 @@ export function BookScreen() {
                   <Text style={styles.payTitle}>Use wallet balance</Text>
                   <Text style={styles.paySub}>
                     {formatMoney(walletBalance)} available
-                    {walletBalance === 0 ? ' — recharge first' : walletCovers ? ' · covers this booking' : ' · part payment, rest at the salon'}
+                    {walletCovers ? ' · covers this booking' : ' · not enough for this booking'}
                   </Text>
                 </View>
               </Pressable>
               <Text style={styles.payNote}>
-                {isLocalMode()
-                  ? 'Online card and UPI payment is not available offline. Pay at the salon or use your wallet balance. The wallet is charged when you confirm the booking.'
-                  : "Card and UPI online payment is charged through the salon's payment provider and only marked paid after the server verifies it. If the payment sheet is unavailable, use the wallet or pay at the salon."}
+                Pay at the salon or from your wallet. The wallet is charged when you confirm the booking.
               </Text>
             </Card>
 
@@ -296,7 +309,7 @@ export function BookScreen() {
                 label={busy ? 'Booking…' : slot ? `Confirm ${formatTime12(slot.startTime)}` : 'Choose a time first'}
                 onPress={() => void confirm()}
                 loading={busy}
-                disabled={!slot}
+                disabled={!slot || busy}
                 size="lg"
                 style={{ marginTop: space(3) }}
               />

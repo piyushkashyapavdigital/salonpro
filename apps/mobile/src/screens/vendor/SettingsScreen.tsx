@@ -19,6 +19,8 @@ import { Badge, Banner, Button, Card, Chip, Field, Loading, Row, SectionTitle } 
 import { colors, font, radius, shadow, space } from '../../shared/theme';
 import { formatMoney, isoDate } from '../../core';
 import { GuideModeCard } from '../../guide/GuideMode';
+import { QrCode } from '../../components/QrCode';
+import { WEB_ORIGIN } from '../../config';
 
 const ROLES = ['salon_owner', 'branch_manager', 'receptionist', 'salon_staff'] as const;
 
@@ -43,6 +45,33 @@ export function SettingsScreen() {
   const [brandOpen, setBrandOpen] = useState(false);
   const [newBranch, setNewBranch] = useState<{ name: string; address: string; contact: string } | null>(null);
   const [placeId, setPlaceId] = useState<string | null>(null);
+  const [pinDraft, setPinDraft] = useState('');
+  const joinCode = settings.data?.salon?.joinCode ?? null;
+  const joinUrl = joinCode ? `${WEB_ORIGIN}/join/${joinCode}` : '';
+
+  const savePin = async () => {
+    if (!/^\d{4,8}$/.test(pinDraft)) {
+      setError('The PIN must be 4 to 8 digits.');
+      return;
+    }
+    await run(async () => {
+      await admin.setSalonPin(pinDraft);
+      setPinDraft('');
+      await settings.reload();
+    }, 'Salon PIN saved. Staff and clients now sign in with it.');
+  };
+
+  const shareJoinLink = async () => {
+    if (!joinCode) return;
+    try {
+      await Share.share({
+        title: `Join ${salon?.name ?? 'our salon'} on SalonPro`,
+        message: `Join ${salon?.name ?? 'our salon'} on SalonPro. Scan or open: ${joinUrl} — salon code ${joinCode}.`,
+      });
+    } catch {
+      /* the share sheet is optional — the code is visible on screen too */
+    }
+  };
 
   const run = async (action: () => Promise<unknown>, note: string) => {
     setBusy(true);
@@ -255,6 +284,57 @@ export function SettingsScreen() {
                   </>
                 )}
               </Card>
+
+              <SectionTitle title="Join code & QR" />
+              <Card>
+                <Text style={styles.note}>
+                  Clients scan this QR code with their camera, or enter the salon code, to join your salon.
+                </Text>
+                {joinCode ? (
+                  <>
+                    <View style={styles.qrWrap}>
+                      <QrCode value={joinUrl} size={190} />
+                    </View>
+                    <Text style={styles.joinCode} selectable>
+                      {joinCode}
+                    </Text>
+                    <Text style={styles.reviewLink} selectable>
+                      {joinUrl}
+                    </Text>
+                    <View style={styles.actionRow}>
+                      <Button label="Share join link" variant="secondary" style={{ flex: 1 }} onPress={() => void shareJoinLink()} />
+                    </View>
+                  </>
+                ) : (
+                  <Text style={styles.note}>Preparing your join code…</Text>
+                )}
+              </Card>
+
+              {isOwner ? (
+                <>
+                  <SectionTitle title="Login PIN" />
+                  <Card>
+                    <Text style={styles.note}>
+                      Staff and clients sign in with their mobile number and this salon PIN. Keep it private.
+                    </Text>
+                    <Field
+                      label="New PIN (4 to 8 digits)"
+                      value={pinDraft}
+                      onChangeText={(text) => setPinDraft(text.replace(/\D/g, '').slice(0, 8))}
+                      keyboardType="number-pad"
+                      secureTextEntry
+                      placeholder="••••"
+                      maxLength={8}
+                    />
+                    <Button
+                      label={busy ? 'Saving…' : 'Save PIN'}
+                      loading={busy}
+                      style={{ marginTop: space(3) }}
+                      onPress={() => void savePin()}
+                    />
+                  </Card>
+                </>
+              ) : null}
 
               <SectionTitle title="Wallets & loyalty" />
               <Card>
@@ -535,6 +615,15 @@ const styles = StyleSheet.create({
   branchName: { fontSize: font.size.md, fontWeight: font.weight.bold, color: colors.ink900 },
   note: { fontSize: font.size.xs, color: colors.ink400, lineHeight: 18, marginTop: 2 },
   reviewLink: { fontSize: font.size.sm, color: colors.brand700, lineHeight: 20, marginTop: space(1) },
+  qrWrap: { alignItems: 'center', marginVertical: space(3) },
+  joinCode: {
+    fontFamily: font.family.display,
+    fontSize: 34,
+    letterSpacing: 6,
+    textAlign: 'center',
+    color: colors.ink900,
+    marginTop: space(1),
+  },
   actionRow: { flexDirection: 'row', gap: space(2), marginTop: space(3) },
   logHead: { flexDirection: 'row', alignItems: 'center', gap: space(3) },
   logAction: { fontSize: font.size.sm, fontWeight: font.weight.semibold, color: colors.ink900, textTransform: 'capitalize' },

@@ -47,13 +47,11 @@ export type AddSalonParams = { ownerName?: string; ownerPhone?: string } | undef
 
 export type AuthStackParamList = {
   SignIn: undefined;
-  AddSalonAuth: AddSalonParams;
-  ServerSettings: undefined;
+  JoinSalon: { code?: string } | undefined;
 };
 
 export type VendorStackParamList = {
   Main: { screen?: keyof VendorTabParamList } | undefined;
-  AddSalon: AddSalonParams;
   AppointmentDetail: { id: string };
   CustomerDetail: { id: string };
   WalkIn: { customerId?: string; customerName?: string; customerPhone?: string } | undefined;

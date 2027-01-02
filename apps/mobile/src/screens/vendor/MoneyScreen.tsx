@@ -15,7 +15,6 @@ import { admin } from '../../shared/endpoints';
 import { errorMessage, useAsync } from '../../shared/hooks';
 import { Badge, Banner, Button, Card, Chip, Empty, Field, Loading, Row, SectionTitle, StatTile } from '../../shared/components';
 import { colors, font, radius, shadow, space, statusColors, STATUS_LABEL } from '../../shared/theme';
-import { isLocalMode } from '../../shared/api';
 import { formatDateTime, formatMoney, formatMoneyShort } from '../../core';
 
 export function MoneyScreen() {
@@ -28,11 +27,48 @@ export function MoneyScreen() {
   const [amount, setAmount] = useState('');
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   const canRefund = ['salon_owner', 'branch_manager'].includes(user?.role ?? '');
+  const canCollect = (user?.permissions ?? []).includes('salon.payment.collect');
   const summary = payments.data?.summary;
+  const pendingTopups = (payments.data?.orders ?? []).filter(
+    (order) => order.purpose === 'wallet_recharge' && ['created', 'attempted'].includes(order.status),
+  );
+
+  const confirmTopup = async (order: { id: string; amount: number; customerName?: string }) => {
+    setConfirming(order.id);
+    setError(null);
+    setMessage(null);
+    try {
+      await admin.confirmTopup(order.id);
+      setMessage(`Top-up of ${formatMoney(order.amount)} confirmed for ${order.customerName ?? 'the customer'}. The wallet is credited.`);
+      await Promise.all([payments.reload(), wallet.reload()]);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setConfirming(null);
+      await payments.reload();
+    }
+  };
+
+  const rejectTopup = async (order: { id: string }) => {
+    setConfirming(order.id);
+    setError(null);
+    setMessage(null);
+    try {
+      await admin.rejectTopup(order.id);
+      setMessage('Top-up request rejected. Nothing was added to the wallet.');
+      await payments.reload();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setConfirming(null);
+      await payments.reload();
+    }
+  };
 
   const issueRefund = async (order: { id: string; customerId: string; amountPaid: number }) => {
     const rupees = Number(amount.replace(/[^\d.]/g, ''));
@@ -76,11 +112,9 @@ export function MoneyScreen() {
       <View style={styles.head}>
         <Text style={styles.title}>Money</Text>
         <Text style={styles.sub}>
-          {isLocalMode()
-            ? 'Payments are recorded on this phone. No real money moves.'
-            : payments.data?.mode === 'simulated'
-              ? 'Payments run in simulated mode on this server — no real money moves.'
-              : `Payment mode: ${payments.data?.mode ?? '…'}`}
+          {payments.data?.mode === 'live'
+            ? 'Live payments · card and UPI are verified by the server.'
+            : 'Confirm each top-up here after the customer pays at the salon.'}
         </Text>
         <View style={styles.tabs}>
           <Chip label="Payments" active={tab === 'payments'} onPress={() => setTab('payments')} />
@@ -106,6 +140,47 @@ export function MoneyScreen() {
         {tab === 'payments' ? (
           <>
             {payments.error ? <Banner tone="error" message={payments.error} action="Try again" onAction={payments.reload} /> : null}
+
+            {pendingTopups.length > 0 ? (
+              <>
+                <SectionTitle title={`Waiting for confirmation (${pendingTopups.length})`} />
+                {pendingTopups.map((order) => (
+                  <Card key={order.id}>
+                    <View style={styles.rowHead}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.rowTitle}>Wallet top-up</Text>
+                        <Text style={styles.rowMeta}>
+                          {order.customerName ?? 'Customer'} · {formatDateTime(order.createdAt ?? '')}
+                        </Text>
+                      </View>
+                      <Text style={styles.amount}>{formatMoney(order.amount)}</Text>
+                    </View>
+                    {canCollect ? (
+                      <View style={styles.actionRow}>
+                        <Button
+                          label={confirming === order.id ? 'Saving…' : 'Confirm received'}
+                          size="sm"
+                          loading={confirming === order.id}
+                          style={{ flex: 1 }}
+                          onPress={() => void confirmTopup(order)}
+                        />
+                        <Button
+                          label="Reject"
+                          variant="ghost"
+                          size="sm"
+                          style={{ flex: 1 }}
+                          disabled={confirming === order.id}
+                          onPress={() => void rejectTopup(order)}
+                        />
+                      </View>
+                    ) : (
+                      <Text style={styles.rowMeta}>Ask the front desk to confirm this top-up.</Text>
+                    )}
+                  </Card>
+                ))}
+              </>
+            ) : null}
+
             <Card>
               <View style={styles.grid}>
                 <StatTile label="Collected" value={formatMoneyShort(summary?.collected ?? 0)} tone={colors.mint} />
@@ -131,7 +206,7 @@ export function MoneyScreen() {
                         {order.customerName ?? 'Customer'} · {formatDateTime(order.createdAt ?? '')}
                       </Text>
                       <Text style={styles.rowMeta}>
-                        {isLocalMode() ? 'Saved on this phone' : `${order.mode} · ${order.razorpayOrderId.slice(0, 18)}`}
+                        {order.mode === 'counter' ? 'Paid at the salon' : `${order.mode} · ${order.razorpayOrderId.slice(0, 18)}`}
                       </Text>
                     </View>
                     <View style={{ alignItems: 'flex-end', gap: space(1) }}>
@@ -143,7 +218,14 @@ export function MoneyScreen() {
                   {canRefund && order.status === 'paid' ? (
                     refundFor === order.id ? (
                       <View style={styles.refundForm}>
-                        <Field label="Refund amount (₹)" value={amount} onChangeText={setAmount} keyboardType="decimal-pad" placeholder="500" />
+                        <Field
+                          label="Refund amount (₹)"
+                          value={amount}
+                          onChangeText={setAmount}
+                          keyboardType="decimal-pad"
+                          placeholder="500"
+                          hint={`Maximum ${formatMoney(order.amountPaid)} — the amount paid.`}
+                        />
                         <Field label="Reason" value={reason} onChangeText={setReason} placeholder="Service not delivered as booked" />
                         <View style={styles.actionRow}>
                           <Button label="Cancel" variant="ghost" onPress={() => setRefundFor(null)} style={{ flex: 1 }} />
@@ -212,7 +294,7 @@ export function MoneyScreen() {
               </Text>
             </Card>
 
-            <SectionTitle title="Ledger (append-only)" />
+            <SectionTitle title="Wallet activity" />
             {wallet.loading && !wallet.data ? (
               <Loading label="Loading the ledger…" />
             ) : (wallet.data?.transactions.length ?? 0) === 0 ? (
@@ -265,7 +347,6 @@ export function MoneyScreen() {
           </>
         )}
 
-        <Row label="Ledger rule" value="Entries are never edited or deleted" />
       </ScrollView>
     </SafeAreaView>
   );

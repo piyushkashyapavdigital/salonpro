@@ -3,7 +3,6 @@ import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import MaterialIcons from 'react-native-vector-icons/MaterialIcons';
 import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../../shared/auth';
-import { getApiBase } from '../../shared/api';
 import { useAppUpdate } from '../../shared/updates';
 import { Avatar, Button, Card, GradientHeader, Row, Screen, SectionTitle } from '../../shared/components';
 import { colors, font, radius, space } from '../../shared/theme';
@@ -44,12 +43,6 @@ export function PlatformAccountScreen() {
         <SectionTitle title="This device" />
         <Card padded={false}>
           <MenuRow
-            icon="dns"
-            label="Server address"
-            hint={getApiBase() || 'On this phone (offline)'}
-            onPress={() => navigation.navigate('ServerSettings')}
-          />
-          <MenuRow
             icon="system-update"
             label="Check for updates"
             hint={checking ? 'Checking GitHub…' : `Version ${currentVersion}`}
@@ -63,10 +56,7 @@ export function PlatformAccountScreen() {
           <Button label="Sign out" variant="secondary" onPress={confirmSignOut} style={{ marginTop: space(3) }} />
         </Card>
 
-        <Text style={styles.footnote}>
-          The platform console shows every salon saved on this phone. With a server address set, it shows every salon on
-          that server instead.
-        </Text>
+        <Text style={styles.footnote}>The platform console shows every salon on the SalonPro server.</Text>
       </View>
     </Screen>
   );

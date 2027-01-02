@@ -13,9 +13,10 @@
 import crypto from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { hashPassword } from './auth';
-import { all, one, resetDatabase, migrate, run, closeDatabase, tx } from './db';
+import { all, one, resetDatabase, migrate, ensureSchema, run, closeDatabase, tx } from './db';
 import { fullWeekHours, fullWeekWorkingHours, readSettings } from './services/settings';
 import * as wallet from './services/wallet';
+import { ensureJoinCode, makeJoinCode, salonAccountFor } from './services/salons';
 import { newId } from '@salonpro/shared';
 
 const DEMO_PASSWORD = 'salonpro123';
@@ -92,6 +93,9 @@ export interface BootstrapArgs {
   address: string;
   contact?: string;
   branchName?: string;
+  /** Initial salon login PIN. Generated and printed when omitted. */
+  pin?: string;
+  joinCode?: string;
 }
 
 /**
@@ -119,6 +123,13 @@ export async function runBootstrap(args: BootstrapArgs): Promise<boolean> {
   const salonId = crypto.randomUUID();
   const branchId = crypto.randomUUID();
   const settings = readSettings(null);
+  const pin = args.pin?.trim() || String(crypto.randomInt(100000, 1000000));
+  if (!/^\d{4,8}$/.test(pin)) {
+    console.error('· --pin must be 4 to 8 digits.');
+    return false;
+  }
+  let joinCode = (args.joinCode ?? makeJoinCode()).toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (joinCode.length < 4) joinCode = makeJoinCode();
 
   await tx(async () => {
     const existingUser = await one<{ id: string }>('SELECT id FROM users WHERE phone = ?', phone);
@@ -133,9 +144,9 @@ export async function runBootstrap(args: BootstrapArgs): Promise<boolean> {
     }
 
     await run(
-      'INSERT INTO salons (id, name, address, contact, timezone, currency, ownerId, settings, createdAt) VALUES (?,?,?,?,?,?,?,?,?)',
+      'INSERT INTO salons (id, name, address, contact, timezone, currency, ownerId, settings, joinCode, loginPinHash, createdAt) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
       salonId, args.salonName, args.address, args.contact ?? null, 'Asia/Kolkata', 'INR', userId,
-      JSON.stringify(settings), nowIso,
+      JSON.stringify(settings), joinCode, hashPassword(pin), nowIso,
     );
 
     await run(
@@ -163,11 +174,10 @@ export async function runBootstrap(args: BootstrapArgs): Promise<boolean> {
   console.log(`   Salon    ${args.salonName}`);
   console.log(`   Owner    ${args.ownerName} (${phone})`);
   console.log(`   Branch   ${args.branchName ?? `${args.salonName} — Main branch`}`);
+  console.log(`   PIN      ${pin}   (change it in Settings after signing in)`);
+  console.log(`   Join code ${joinCode}   (customers join with this code or its QR)`);
   console.log('');
-  console.log("   Sign in on the app's vendor workspace with that mobile number. OTP delivery follows");
-  console.log('   server configuration: without an SMS provider you get the development');
-  console.log('   code on screen (never a fake "SMS sent" message).');
-  console.log('');
+  console.log('   Sign in on the app with that mobile number and the salon PIN.');
   console.log('   Next: add services, staff and branches from the vendor workspace. No demo data was created.');
   console.log('');
   return true;
@@ -655,11 +665,72 @@ function bootstrapOptions() {
     address: argValue('--address') ?? process.env.BOOTSTRAP_ADDRESS,
     contact: argValue('--contact') ?? process.env.BOOTSTRAP_CONTACT,
     branchName: argValue('--branch') ?? process.env.BOOTSTRAP_BRANCH,
+    pin: argValue('--pin') ?? process.env.BOOTSTRAP_OWNER_PIN,
+    joinCode: argValue('--join-code') ?? process.env.BOOTSTRAP_JOIN_CODE,
   };
+}
+
+/** Set the login PIN (and ensure the join code) for an existing salon. */
+async function runSetPin(phoneArg: string | undefined, pinArg: string | undefined, joinCodeArg?: string) {
+  const phone = (phoneArg ?? '').replace(/\D/g, '').slice(-10);
+  if (phone.length !== 10) {
+    console.error('· --set-pin needs a 10 digit mobile number with --phone.');
+    process.exitCode = 1;
+    return;
+  }
+  const pin = pinArg?.trim() || String(crypto.randomInt(100000, 1000000));
+  if (!/^\d{4,8}$/.test(pin)) {
+    console.error('· --pin must be 4 to 8 digits.');
+    process.exitCode = 1;
+    return;
+  }
+  await ensureSchema();
+  const user = await one<{ id: string; role: string; name: string }>('SELECT id, role, name FROM users WHERE phone = ?', phone);
+  if (!user) {
+    console.error('· no account uses that mobile number.');
+    process.exitCode = 1;
+    return;
+  }
+  const salon = await salonAccountFor(user.id, user.role);
+  if (!salon) {
+    console.error('· that account is not linked to a salon.');
+    process.exitCode = 1;
+    return;
+  }
+  await run('UPDATE salons SET loginPinHash = ? WHERE id = ?', hashPassword(pin), salon.id);
+  let joinCode = await ensureJoinCode(salon.id);
+  if (joinCodeArg) {
+    const clean = joinCodeArg.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    if (clean.length >= 4) {
+      const clash = await one('SELECT id FROM salons WHERE UPPER(joinCode) = ? AND id <> ?', clean, salon.id);
+      if (clash) {
+        console.error('· that join code is already used by another salon.');
+        process.exitCode = 1;
+        return;
+      }
+      await run('UPDATE salons SET joinCode = ? WHERE id = ?', clean, salon.id);
+      joinCode = clean;
+    }
+  }
+  console.log(`\n✅ Salon login updated.\n`);
+  console.log(`   Salon     ${salon.name}`);
+  console.log(`   Account   ${user.name} (${phone}, ${user.role})`);
+  console.log(`   PIN       ${pin}`);
+  console.log(`   Join code ${joinCode}`);
+  console.log('');
 }
 
 async function main() {
   const options = bootstrapOptions();
+
+  if (process.argv.includes('--set-pin') || process.env.SET_PIN_PHONE) {
+    await runSetPin(
+      argValue('--phone') ?? process.env.SET_PIN_PHONE,
+      argValue('--pin') ?? process.env.SET_PIN_PIN,
+      argValue('--join-code') ?? process.env.SET_PIN_JOIN_CODE,
+    );
+    return;
+  }
 
   if (process.argv.includes('--bootstrap') || process.env.BOOTSTRAP_OWNER_PHONE) {
     const phone = options.phone;
@@ -676,6 +747,8 @@ async function main() {
       address: options.address ?? 'Address not set — update it in Settings',
       contact: options.contact,
       branchName: options.branchName ?? `${salonName} — Main branch`,
+      pin: options.pin,
+      joinCode: options.joinCode,
     });
     return;
   }

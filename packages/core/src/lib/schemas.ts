@@ -40,6 +40,9 @@ export const serviceSchema = z.object({
 
 export const roleSchema = z.enum(ROLES);
 
+/** 4 to 8 digit salon login PIN. */
+export const pinSchema = z.string().regex(/^\d{4,8}$/, 'Use 4 to 8 digits.');
+
 /**
  * Roles a salon workspace may assign through the user/staff management APIs.
  * Platform admin and salon ownership are elevated roles and can never be
@@ -66,6 +69,7 @@ export const couponSchema = z.object({
   active: z.boolean().default(true),
   description: z.string().max(200).default(''),
 });
+
 
 export const branchSchema = z.object({
   name: z.string().trim().min(2).max(80),

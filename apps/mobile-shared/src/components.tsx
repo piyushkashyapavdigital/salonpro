@@ -99,7 +99,7 @@ export function GradientHeader({
   );
 }
 
-/** The SalonPro monogram: a rounded blue tile with a white S. */
+/** The SalonPro monogram: a rounded ink tile with a light S. */
 export function BrandMark({ size = 52 }: { size?: number }) {
   return (
     <View

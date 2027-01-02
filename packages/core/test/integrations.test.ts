@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { ACCOUNTS, dayFrom, getHarness, tick, type Harness } from './harness';
+import { ACCOUNTS, dayFrom, getHarness, moveToToday, tick, type Harness } from './harness';
 
 /*
  * Integration honesty + mock tests.
@@ -156,6 +156,7 @@ describe('notification delivery', () => {
       token,
     );
     const owner = await h.login(ACCOUNTS.owner);
+    await moveToToday(h, booking.data.appointment.id);
     for (const status of ['confirmed', 'checked_in', 'in_progress', 'completed']) {
       await h.post(`/admin/appointments/${booking.data.appointment.id}/status`, { status, paymentMethod: 'cash' }, owner);
     }

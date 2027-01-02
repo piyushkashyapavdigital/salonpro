@@ -17,7 +17,6 @@ import { ReviewsScreen } from '../screens/vendor/ReviewsScreen';
 import { SettingsScreen } from '../screens/vendor/SettingsScreen';
 import { WalkInScreen } from '../screens/vendor/WalkInScreen';
 import { ServerSettingsScreen } from '../screens/ServerSettingsScreen';
-import { AddSalonScreen } from '../screens/AddSalonScreen';
 import { GlobalTabItem, WorkspaceShell, useWorkspaceTab } from './GlobalTabBar';
 import { allows, type VendorStackParamList, type VendorTabParamList } from './types';
 
@@ -45,7 +44,6 @@ const DETAIL_TABS: Record<string, keyof VendorTabParamList> = {
   Reviews: 'More',
   Settings: 'More',
   ServerSettings: 'More',
-  AddSalon: 'More',
 };
 
 function useVendorTabs() {
@@ -131,7 +129,6 @@ export function VendorNavigator() {
       <Stack.Screen name="Reviews" component={ReviewsScreen} />
       <Stack.Screen name="Settings" component={SettingsScreen} />
       <Stack.Screen name="ServerSettings" component={ServerSettingsScreen} />
-      <Stack.Screen name="AddSalon" component={AddSalonScreen} />
     </Stack.Navigator>
   );
 }
